@@ -16,6 +16,30 @@ from asset_filter import excluded
 LOCK=threading.Lock()
 STATE={'connected':False,'updated':None,'subscribed':0,'error':'等待启动','reviews':[],'queue_dropped':0}
 
+# Venue-specific public project evidence. These names do not verify CA or funding state.
+PUBLIC_PROJECTS={
+    ('OKX','EDGE'):{'id':'edgex','name':'edgeX','source':'https://www.okx.com/help/okx-to-list-edge-edgex-for-spot-trading'},
+    ('Bitget','EDGE'):{'id':'edgex','name':'edgeX','source':'https://www.bitget.com/support/articles/12560603881797'},
+    ('Gate','EDGE'):{'id':'definitive','name':'Definitive','source':'https://api.gateio.ws/api/v4/spot/currencies/EDGE'},
+    ('Gate','EDGEX'):{'id':'edgex','name':'edgeX','source':'https://api.gateio.ws/api/v4/spot/currencies/EDGEX'},
+}
+# Full CA evidence returned by Gate's EDGE/EDGEX currency endpoints, checked 2026-11-30.
+KNOWN_CONTRACT_PROJECTS={
+    ('base','0xed6e000def95780fb89734c07ee2ce9f6dcaf110'):'definitive',
+    ('ethereum','0xb0076de78dc50581770bba1d211ddc0ad4f2a241'):'edgex',
+}
+
+def known_project_conflict(symbol,venues):
+    ids={PUBLIC_PROJECTS[(v,symbol)]['id'] for v in venues if (v,symbol) in PUBLIC_PROJECTS}
+    return len(ids)>1
+
+def known_dex_project_conflict(alert):
+    if alert.get('type') not in ('indicative_spread','extreme_spread'):return False
+    project=KNOWN_CONTRACT_PROJECTS.get((alert.get('chain'),str(alert.get('contract') or '').lower()))
+    symbol=str(alert.get('symbol') or alert.get('token') or '').upper()
+    reference=PUBLIC_PROJECTS.get((alert.get('best_venue'),symbol))
+    return bool(project and reference and project!=reference['id'])
+
 def status():
     with LOCK:return {**STATE,'reviews':list(STATE['reviews']),'surge_windows':[5,30,60],
                        'threshold_percent':25,'cross_spread_threshold_percent':50,'execution_enabled':False}
@@ -36,6 +60,10 @@ def cross_push_check(event,now):
     rows=identity.get('rows') or []
     expected={event.get('buy_venue'),event.get('sell_venue')}
     if len(expected)!=2 or None in expected:return False,'比较平台缺失'
+    symbol=str(event.get('symbol') or event.get('token') or '').upper()
+    if (known_project_conflict(symbol,expected) or identity.get('known_project_conflict') is True
+            or identity.get('name_conflict') is True or identity.get('contract_conflict') is True):
+        return False,'已知项目不同或CA冲突，禁止价差推送；资料缺失不能覆盖冲突'
     complete=bool(rows) and {r.get('venue') for r in rows}==expected
     confirmed=complete and all(r.get('identity_verified') is True for r in rows)
     named=complete and identity.get('name_match') is True and identity.get('contract_conflict') is False
@@ -82,7 +110,8 @@ def cross_signal(row,peers,now):
              and all(isinstance(p.get(k),(int,float)) and math.isfinite(p[k]) and p[k]>0 for k in ('bid','ask'))
              and p['bid']<=p['ask']]
     options=[(100*(sell['bid']/buy['ask']-1),buy,sell) for buy in markets for sell in markets
-             if buy['venue']!=sell['venue'] and abs(buy['observed_at']-sell['observed_at'])<=10]
+             if buy['venue']!=sell['venue'] and abs(buy['observed_at']-sell['observed_at'])<=10
+             and not known_project_conflict(row['symbol'],(buy['venue'],sell['venue']))]
     if not options:return None
     gap,buy,sell=max(options,key=lambda x:x[0])
     if gap<50:return None
@@ -157,9 +186,11 @@ def project_name(venue,symbol,networks):
     if len(names)==1:return names.pop()
     if names:return ''
     if venue in ('Gate','Bitget'):
-        try:return cex_review.market(venue,symbol).get('full_name') or ''
+        try:
+            name=cex_review.market(venue,symbol).get('full_name')
+            if name:return name
         except Exception:pass
-    return ''
+    return PUBLIC_PROJECTS.get((venue,symbol),{}).get('name','')
 
 def funding_word(value):
     return '开放' if value is True else '关闭' if value is False else '未知'
@@ -201,7 +232,7 @@ def funding_review(identity,buy_venue,sell_venue):
 
 def identity_review(venues,symbol):
     """Confirm only a shared, complete EVM CA on a recognized common network."""
-    evidence={};rows=[]
+    evidence={};rows=[];known_conflict=known_project_conflict(symbol,venues)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         def load(venue):
             try:items=cex_review.networks(venue,symbol);failed=False
@@ -224,20 +255,21 @@ def identity_review(venues,symbol):
             evidence[venue]=keys
             funding=funding_networks(items)
             rows.append({'venue':venue,'identity_verified':False,'project_name':name,'reason':reason,
+                         'project_reference':PUBLIC_PROJECTS.get((venue,symbol)),
                          'funding_networks':funding,'funding_summary':'；'.join(n['summary'] for n in funding) if funding else '充提状态未知（接口不可用、未配置或未返回网络）'})
     common=set.intersection(*evidence.values()) if len(evidence)>=2 else set()
-    if common:
+    if common and not known_conflict:
         for row in rows:row.update(identity_verified=True,reason='交易所返回的同链完整CA一致')
     names=[row['project_name'] for row in rows]
     name_match,reference_name=match_project_names(names,symbol)
     chains=[{chain for chain,ca in keys} for keys in evidence.values()]
     shared_chains=set.intersection(*chains) if len(chains)>=2 else set()
     conflict=not common and any(not set.intersection(*[{ca for c,ca in keys if c==chain} for keys in evidence.values()]) for chain in shared_chains)
-    name_conflict=not common and len(names)>=2 and all(names) and not name_match
+    name_conflict=known_conflict or (not common and len(names)>=2 and all(names) and not name_match)
     details_missing=any(not row['project_name'] or not evidence[row['venue']] for row in rows)
-    return {'rows':rows,'all_confirmed':bool(common),'checked_at':time.time(),
+    return {'rows':rows,'all_confirmed':bool(common) and not known_conflict,'checked_at':time.time(),
             'name_match':name_match,'name_reference':reference_name,'contract_conflict':conflict,
-            'name_conflict':bool(name_conflict),'details_missing':details_missing,
+            'name_conflict':bool(name_conflict),'known_project_conflict':known_conflict,'details_missing':details_missing,
             'common_contracts':[{'chain':chain,'ca':ca} for chain,ca in sorted(common)]}
 
 

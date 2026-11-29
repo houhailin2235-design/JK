@@ -20,7 +20,7 @@ import gate_review
 from asset_filter import excluded
 
 VENUES=('Binance','OKX','Gate','Bitget')
-ALIASES={**gate_review.ALIASES,'ethereum':{'ETH','ERC20','ETHEREUM'},'bsc':{'BSC','BEP20','BNB SMART CHAIN'},'base':{'BASE'}}
+ALIASES={**gate_review.ALIASES,'ethereum':{'ETH','ERC20','ETHEREUM'},'bsc':{'BSC','BEP20','BNB SMART CHAIN'},'base':{'BASE','BASEEVM'}}
 LOCK=threading.Lock()
 REQUEST_LOCK=threading.Lock()
 LAST_MANUAL=0

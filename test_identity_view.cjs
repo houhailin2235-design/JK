@@ -12,6 +12,8 @@ const event={type:'cex_cross_spread',price:1,observed_at:100,cex_spread_percent:
   asset_identity:{rows:[{venue:'Gate',identity_verified:true},{venue:'Bitget',identity_verified:true}]},
   book_valid_until:115,current_reference_spread_percent:60,amounts:[{full_depth:true,book_net_before_transfer_usdt:'4'}]}};
 assert.equal(notify(event,100),true);
+assert.equal(notify({...event,cex_depth_review:{...event.cex_depth_review,asset_identity:{...event.cex_depth_review.asset_identity,name_conflict:true}}},100),false);
+assert.match(label(event.cex_depth_review.asset_identity.rows,{known_project_conflict:true}),/已知项目不同，已拦截/);
 assert.equal(notify({...event,cex_spread_percent:49.99},100),false);
 assert.equal(notify({...event,cex_spread_percent:50,cex_depth_review:{...event.cex_depth_review,current_reference_spread_percent:50}},100),true);
 assert.equal(notify(event,116),false);

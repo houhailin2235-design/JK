@@ -34,6 +34,9 @@ def qualifies(a):
     if a.get("type")=="newsflash":return bool(a.get("news_id"))
     if a.get('venue')=='KuCoin' or a.get('chain')=='KuCoin' or a.get('buy_venue')=='KuCoin' or a.get('sell_venue')=='KuCoin':return False
     if excluded(a):return False
+    if a.get('type') in ('indicative_spread','extreme_spread'):
+        from cex_anomalies import known_dex_project_conflict
+        if a.get('known_project_conflict') is True or known_dex_project_conflict(a):return False
     if a.get('type')=='cex_cross_spread':
         from cex_anomalies import cross_push_check
         return cross_push_check(a,time.time())[0]
@@ -80,6 +83,9 @@ def send(title,content,test=False,channel='wechat'):
     return status()
 
 def prepare(alert):
+    if alert.get('type') in ('indicative_spread','extreme_spread'):
+        from cex_anomalies import known_dex_project_conflict
+        alert['known_project_conflict']=known_dex_project_conflict(alert)
     if alert.get('type') not in push_quality.TYPES:return
     if alert.get('type')=='cex_crash':
         alert.update(push_quality.evaluate(alert,[],{},time.time()))
@@ -160,6 +166,7 @@ def send_market(a):
             for row in rows:
                 lines.append(row['venue']+' · '+(row.get('project_name') or '项目全称未知')+'：'+('已确认' if row.get('identity_verified') is True else 'CA待核实')+'；'+row.get('reason',''))
                 lines.append(row['venue']+'充提：'+row.get('funding_summary','未知'))
+                if row.get('project_reference'):lines.append('项目名称依据：'+row['project_reference']['source'])
         funding=review.get('funding_review')
         if funding:
             lines.append('核对时充提：'+funding['summary'])

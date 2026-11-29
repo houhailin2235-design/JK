@@ -82,7 +82,7 @@ class AnomalyChecks(unittest.TestCase):
                                 ({'name':'ETH','ca':'0x'+'2'*40},False),
                                 ({'name':'unknown','ca':ca},False)):
             with patch.object(c,'networks',side_effect=lambda v,s:[{'name':'ETH','ca':ca}] if v=='Gate' else [other]),patch.object(c,'market',return_value={}):
-                result=a.identity_review({'Gate','Bitget'},'EDGE')
+                result=a.identity_review({'Gate','Bitget'},'TOKEN')
             self.assertEqual(result['all_confirmed'],confirmed)
             self.assertTrue(all(r['identity_verified']==confirmed for r in result['rows']))
     def test_identity_missing_credentials_never_confirms(self):
@@ -140,11 +140,40 @@ class AnomalyChecks(unittest.TestCase):
         self.assertFalse(push.qualifies(event))
     def test_missing_data_and_known_name_conflict_are_separate(self):
         with patch.object(c,'networks',side_effect=ValueError('missing')),patch.object(c,'market',return_value={}):
-            result=a.identity_review({'Gate','Bitget'},'EDGE')
+            result=a.identity_review({'Gate','Bitget'},'UNKNOWN')
         self.assertTrue(result['details_missing']);self.assertFalse(result['name_conflict'])
         with patch.object(c,'networks',return_value=[]),patch.object(a,'project_name',side_effect=lambda v,s,n:'Definitive' if v=='Gate' else 'edgeX'):
             result=a.identity_review({'Gate','Bitget'},'EDGE')
         self.assertTrue(result['details_missing']);self.assertTrue(result['name_conflict'])
+    def test_official_okx_name_fallback_without_private_api(self):
+        with patch.object(c,'networks',side_effect=ValueError('missing')),patch.object(c,'market',return_value={}):
+            result=a.identity_review({'Gate','OKX'},'EDGE')
+        self.assertEqual({row['venue']:row['project_name'] for row in result['rows']},{'Gate':'Definitive','OKX':'edgeX'})
+        self.assertTrue(result['known_project_conflict']);self.assertTrue(result['name_conflict'])
+        self.assertFalse(result['all_confirmed'])
+        self.assertTrue(all(row['project_reference']['source'].startswith('https://') for row in result['rows']))
+    def test_known_conflict_blocks_scan_and_old_queued_missing_candidate(self):
+        row={**self.row,'symbol':'EDGE'}
+        for venue in ('Bitget','OKX'):
+            peer={**row,'venue':'Gate','bid':3.,'ask':3.1}
+            self.assertIsNone(a.cross_signal({**row,'venue':venue},[peer],self.now))
+            event={**row,'type':'cex_cross_spread','cex_spread_percent':229,'buy_venue':'Gate','sell_venue':venue,
+                'cex_depth_review':{'asset_identity':{'details_missing':True,'name_conflict':False,'contract_conflict':False,
+                    'rows':[{'venue':v,'identity_verified':False} for v in ('Gate',venue)]},
+                    'book_valid_until':self.now+15,'current_reference_spread_percent':229,
+                    'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'100'}]}}
+            self.assertFalse(push.qualifies(event))
+            with patch.object(push,'send') as send:push.send_market(event)
+            send.assert_not_called()
+        self.assertFalse(a.known_project_conflict('EDGE',('Bitget','OKX')))
+    def test_known_dex_project_conflict_also_blocks_extreme_warning_path(self):
+        event={'type':'extreme_spread','token':'EDGE','chain':'base','contract':'0xed6e000def95780fb89734c07ee2ce9f6dcaf110',
+               'best_venue':'OKX','indicative_spread_percent':500,'push_liquidity_verified':True,
+               'push_pool_liquidity':100000,'push_pool_observed_at':self.now}
+        self.assertTrue(a.known_dex_project_conflict(event));self.assertFalse(push.qualifies(event))
+        self.assertFalse(a.known_dex_project_conflict({**event,'best_venue':'Gate'}))
+        event.update(chain='ethereum',contract='0xb0076de78dc50581770bba1d211ddc0ad4f2a241',best_venue='Gate')
+        self.assertTrue(a.known_dex_project_conflict(event));self.assertFalse(push.qualifies(event))
     def test_funding_direction_requires_buy_withdraw_and_sell_deposit(self):
         ca='0x'+'1'*40
         def identity(buy_withdraw=True,sell_deposit=True,other_ca=ca):
