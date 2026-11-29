@@ -32,7 +32,11 @@ def status():
 
 def qualifies(a):
     if a.get("type")=="newsflash":return bool(a.get("news_id"))
+    if a.get('venue')=='KuCoin' or a.get('chain')=='KuCoin' or a.get('buy_venue')=='KuCoin' or a.get('sell_venue')=='KuCoin':return False
     if excluded(a):return False
+    if a.get('type') in ('cex_surge','cex_cross_spread'):
+        from cex_anomalies import qualifies as anomaly_qualifies
+        return anomaly_qualifies(a,time.time())
     if a.get('type')=='cex_crash':return push_quality.cex_qualifies(a,time.time())
     if a.get('type') in push_quality.TYPES:
         if not a.get('push_liquidity_verified') or a.get('push_pool_liquidity',0)<50000 or not -5<=time.time()-a.get('push_pool_observed_at',0)<=90:return False
@@ -87,6 +91,7 @@ def enqueue(alert):
     if not qualifies(alert) or not settings().get('enabled'):return
     key=('news:'+alert['news_id']) if alert.get('type')=='newsflash' else alert.get('chain','')+':'+(alert.get('contract') or alert.get('pair') or alert.get('token',''))
     if alert.get('type')=='arb_candidate':key='arb:'+key
+    if alert.get('type') in ('cex_surge','cex_cross_spread'):key=alert['type']+':'+key+':'+alert.get('buy_venue','')+':'+alert.get('sell_venue','')
     if time.time()-LAST.get(key,0)<600:return
     try:JOBS.put_nowait(dict(alert));LAST[key]=time.time()
     except queue.Full:
@@ -128,6 +133,31 @@ def send_market(a):
                             f"窗口参考价：{a.get('old_price','未知')}",f"最新参考价：{a.get('price','未知')} {a.get('quote_symbol','USDT')}",
                             *(['报价方向：原交易对反向换算'] if a.get('inverted') else []),
                             '交易所行情独立提醒；不依赖链上池验证，不代表可套利。'])
+    if a.get('type') in ('cex_surge','cex_cross_spread'):
+        surge=a['type']=='cex_surge'
+        value=a.get('rise_percent') if surge else a.get('cex_spread_percent')
+        title=f"{'短时拉升' if surge else '跨平台价差⚠待核实'} {value:.2f}% · {a.get('token','')}"
+        lines=[f"检测时间：{datetime.datetime.fromtimestamp(a.get('observed_at',time.time()),datetime.timezone(datetime.timedelta(hours=8))).isoformat()}"]
+        if surge:
+            lines.extend([f"平台：{a.get('venue')} {a.get('pair')}",f"窗口：{a.get('window_seconds')}秒",
+                          f"参考价：{a.get('old_price')} → {a.get('price')}"])
+        else:
+            lines.extend([f"买入参考：{a.get('buy_venue')} 卖一 {a.get('buy_ask')}",
+                          f"卖出参考：{a.get('sell_venue')} 买一 {a.get('sell_bid')}"])
+        review=a.get('cex_depth_review',{})
+        lines.append(f"复核时买一：{review.get('current_best_bid','未取得')}")
+        if surge:
+            lines.append('高价买盘仍接近异常价' if review.get('high_bid_still_present') else '高价买盘未确认或已回落，可能是瞬时插针')
+            lines.append(f"最近60秒高价成交：{review.get('recent_high_trade_count','未知')}笔 / {review.get('recent_high_trade_usdt','未知')} USDT")
+        else:
+            current=review.get('current_reference_spread_percent')
+            lines.append(f"最新盘口参考价差：{current if current is not None else '未取得'}%")
+            if current is not None and current<25:lines.append('当前价差已低于25%，原异常可能已消失')
+            for row in review.get('amounts',[]):
+                lines.append(f"{row['input_usdt']} USDT盘口测算：{row.get('book_net_before_transfer_usdt','未取得')}（转账前预算差额）")
+        lines.extend(review.get('errors',[]))
+        lines.append('仅行情异常：同代码不等于同资产，充提、手续费、转账及到账风险未完整验证，不代表可套利。')
+        content='\\n'.join(lines)
     errors=[]
     for i,channel in enumerate(channels_for(a)):
         if i:time.sleep(REQUEST_INTERVAL)
@@ -136,3 +166,4 @@ def send_market(a):
             errors.append(channel+'推送失败，未自动重试')
     if errors:
         with LOCK:STATUS['last_result']='；'.join(errors)
+

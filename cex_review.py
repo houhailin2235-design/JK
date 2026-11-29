@@ -19,7 +19,7 @@ import dex_quotes
 import gate_review
 from asset_filter import excluded
 
-VENUES=('Binance','OKX','Gate','KuCoin')
+VENUES=('Binance','OKX','Gate','Bitget')
 ALIASES={**gate_review.ALIASES,'ethereum':{'ETH','ERC20','ETHEREUM'},'bsc':{'BSC','BEP20','BNB SMART CHAIN'},'base':{'BASE'}}
 LOCK=threading.Lock()
 REQUEST_LOCK=threading.Lock()
@@ -81,8 +81,16 @@ def okx_networks(symbol):
              'confirmations':x.get('minDepArrivalConfirm'),'deposit_fee':None} for x in data if x.get('ccy')==symbol]
 
 def networks(venue,symbol):
+    if venue not in VENUES:raise ValueError('该平台已停用')
     if venue=='Binance':return binance_networks(symbol)
     if venue=='OKX':return okx_networks(symbol)
+    if venue=='Bitget':
+        data=cached('bitget:networks',lambda:unwrap(fetch('https://api.bitget.com/api/v3/market/coins'),'00000'))
+        d=next((x for x in data if x.get('coin')==symbol),None)
+        if not d:raise ValueError('Bitget未返回该资产网络')
+        return [{'name':x.get('chain'),'ca':x.get('contractAddress'),'deposit':x.get('rechargeable')=='true',
+                 'withdraw':x.get('withdrawable')=='true','minimum':x.get('minDepositAmount'),
+                 'confirmations':x.get('depositConfirm'),'deposit_fee':None} for x in d.get('chains',[])]
     if venue=='Gate':
         d=cached('gate:networks:'+symbol,lambda:gate_review.fetch('/spot/currencies/'+symbol))
         if d.get('currency')!=symbol:raise ValueError('Gate资产不符')
@@ -90,14 +98,10 @@ def networks(venue,symbol):
                  'deposit':n.get('deposit_disabled') is False and d.get('deposit_disabled') is False,
                  'withdraw':n.get('withdraw_disabled') is False and d.get('withdraw_disabled') is False,
                  'minimum':None,'confirmations':None,'deposit_fee':None} for n in d.get('chains',[])]
-    d=cached('kucoin:networks:'+symbol,lambda:unwrap(fetch('https://api.kucoin.com/api/v3/currencies/'+symbol),'200000'))
-    if d.get('currency')!=symbol:raise ValueError('KuCoin资产不符')
-    return [{'name':n.get('chainId') or n.get('chainName'),'ca':n.get('contractAddress'),
-             'deposit':n.get('isDepositEnabled'),'withdraw':n.get('isWithdrawEnabled'),
-             'minimum':n.get('depositMinSize'),'confirmations':n.get('confirms'),
-             'deposit_fee':n.get('depositFeeRate')} for n in d.get('chains',[])]
+    raise ValueError('该平台已停用')
 
 def market(venue,symbol):
+    if venue not in VENUES:raise ValueError('该平台已停用')
     if venue=='Binance':
         d=cached('binance:market:'+symbol,lambda:fetch('https://api.binance.com/api/v3/exchangeInfo?symbol='+symbol+'USDT'),300)
         p=next((x for x in d.get('symbols',[]) if x.get('symbol')==symbol+'USDT' and x.get('baseAsset')==symbol and x.get('quoteAsset')=='USDT'),None)
@@ -114,6 +118,14 @@ def market(venue,symbol):
         p=next((x for x in d if x.get('instId')==symbol+'-USDT' and x.get('baseCcy')==symbol and x.get('quoteCcy')=='USDT'),None)
         if not p:raise ValueError('OKX无对应USDT现货交易对')
         return {'pair':p['instId'],'enabled':p.get('state')=='live','step':p.get('lotSz'),'minimum':p.get('minSz'),'notional':None}
+    if venue=='Bitget':
+        data=cached('bitget:market:'+symbol,lambda:unwrap(fetch('https://api.bitget.com/api/v3/market/instruments?category=SPOT&symbol='+symbol+'USDT'),'00000'),300)
+        p=next((x for x in data if x.get('symbol')==symbol+'USDT' and x.get('baseCoin')==symbol and x.get('quoteCoin')=='USDT' and x.get('isReality')=='no'),None)
+        if not p:raise ValueError('Bitget无合格USDT现货交易对')
+        precision=int(p['quantityPrecision'])
+        if not 0<=precision<=24:raise ValueError('Bitget数量精度未知')
+        return {'pair':p['symbol'],'enabled':p.get('status')=='online','step':format(Decimal(1).scaleb(-precision),'f'),
+                'minimum':p.get('minOrderQty'),'notional':p.get('minOrderAmount')}
     if venue=='Gate':
         p=cached('gate:market:'+symbol,lambda:gate_review.fetch('/spot/currency_pairs/'+symbol+'_USDT'),300)
         if p.get('id')!=symbol+'_USDT' or p.get('base')!=symbol or p.get('quote')!='USDT':raise ValueError('Gate无对应USDT现货交易对')
@@ -121,28 +133,27 @@ def market(venue,symbol):
         if type(precision) is not int or not 0<=precision<=24:raise ValueError('Gate数量精度未知')
         return {'pair':p['id'],'enabled':p.get('trade_status') in ('tradable','sellable'),
                 'step':str(Decimal(1).scaleb(-precision)),'minimum':p.get('min_base_amount'),'notional':p.get('min_quote_amount')}
-    p=cached('kucoin:market:'+symbol,lambda:unwrap(fetch('https://api.kucoin.com/api/v2/symbols/'+symbol+'-USDT'),'200000'),300)
-    if p.get('symbol')!=symbol+'-USDT' or p.get('baseCurrency')!=symbol or p.get('quoteCurrency')!='USDT':raise ValueError('KuCoin无对应USDT现货交易对')
-    return {'pair':p['symbol'],'enabled':p.get('enableTrading') is True,'step':p.get('baseIncrement'),
-            'minimum':p.get('baseMinSize'),'notional':p.get('minFunds')}
+    raise ValueError('该平台已停用')
 
 def book(venue,symbol):
+    if venue not in VENUES:raise ValueError('该平台已停用')
     start=time.time()
     if venue=='Binance':
         d=fetch('https://api.binance.com/api/v3/depth?symbol='+symbol+'USDT&limit=100')
-        bids=d.get('bids');stamp=None
+        bids=d.get('bids');asks=d.get('asks');stamp=None
     elif venue=='OKX':
         d=unwrap(fetch('https://www.okx.com/api/v5/market/books?instId='+symbol+'-USDT&sz=100'),'0')[0]
-        bids=[x[:2] for x in d['bids']];stamp=float(d['ts'])/1000
+        bids=[x[:2] for x in d['bids']];asks=[x[:2] for x in d.get('asks',[])];stamp=float(d['ts'])/1000
     elif venue=='Gate':
         d=gate_review.fetch('/spot/order_book?currency_pair='+symbol+'_USDT&limit=100')
-        bids=d.get('bids');stamp=float(d['current'])/1000
-    else:
-        d=unwrap(fetch('https://api.kucoin.com/api/v1/market/orderbook/level2_100?symbol='+symbol+'-USDT'),'200000')
-        bids=d.get('bids');stamp=float(d['time'])/1000
+        bids=d.get('bids');asks=d.get('asks');stamp=float(d['current'])/1000
+    elif venue=='Bitget':
+        d=unwrap(fetch('https://api.bitget.com/api/v3/market/orderbook?category=SPOT&symbol='+symbol+'USDT&limit=100'),'00000')
+        bids=[[str(v) for v in x[:2]] for x in d.get('b',[])];asks=[[str(v) for v in x[:2]] for x in d.get('a',[])];stamp=float(d['ts'])/1000
+    else:raise ValueError('该平台已停用')
     end=time.time()
     if end-start>10 or (stamp is not None and (not math.isfinite(stamp) or not -5<=end-stamp<=15)):raise ValueError('盘口过期或响应过慢')
-    return {'bids':bids,'observed_at':end,'source_timestamp':stamp,'valid_until':min(start+15,stamp+15) if stamp else start+15}
+    return {'bids':bids,'asks':asks,'observed_at':end,'source_timestamp':stamp,'valid_until':min(start+15,stamp+15) if stamp else start+15}
 
 def match_network(items,chain,ca,venue,symbol,config):
     aliases=ALIASES[chain]
@@ -283,7 +294,7 @@ def review(data,config=None):
         buy={'amount':str(amount),'stable_symbol':dex_quotes.CHAINS[chain]['symbol'],
              'valid_until':time.time()+30,'simulation_passed':False,
              'error':str(error) if isinstance(error,ValueError) else '买入报价接口失败'}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
         rows=list(pool.map(lambda venue:review_venue(venue,symbol,chain,ca,buy,config),VENUES))
     now=time.time()
     for row in rows:

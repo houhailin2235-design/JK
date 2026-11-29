@@ -13,7 +13,7 @@ class IndependentCrashChecks(unittest.TestCase):
                     'old_price':0.038333,'observed_at':self.now,'window_seconds':60}
 
     def test_threshold_and_all_venues_without_pools(self):
-        for venue in ('OKX','Binance','Gate','KuCoin'):
+        for venue in ('OKX','Binance','Gate','Bitget'):
             for drop,expected in ((24.99,False),(25,True),(40,True)):
                 event={**self.event,'venue':venue,'chain':venue,'drop_percent':drop}
                 with patch.object(quality,'gate_identities',side_effect=AssertionError('no identity lookup')):
@@ -62,3 +62,4 @@ class IndependentCrashChecks(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+

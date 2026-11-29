@@ -87,18 +87,18 @@ class CrossVenueReviewChecks(unittest.TestCase):
             'chains':[{'name':'ETH','addr':self.ca,'deposit_disabled':False,'withdraw_disabled':False}]}):
             self.assertEqual(c.networks('Gate','QNT')[0]['ca'],self.ca)
             self.assertTrue(c.networks('Gate','QNT')[0]['deposit'])
-        data={'code':'200000','data':{'currency':'QNT','chains':[{'chainId':'eth','contractAddress':self.ca,
-             'isDepositEnabled':False,'isWithdrawEnabled':True,'depositMinSize':'1','confirms':12}]}}
+        data={'code':'00000','data':[{'coin':'QNT','chains':[{'chain':'ETH','contractAddress':self.ca,
+             'rechargeable':'false','withdrawable':'true','minDepositAmount':'1','depositConfirm':'12'}]}]}
         with patch.object(c,'fetch',return_value=data):
-            net=c.networks('KuCoin','QNT')[0]
+            net=c.networks('Bitget','QNT')[0]
             self.assertEqual(net['ca'],self.ca);self.assertFalse(net['deposit'])
-            self.assertEqual(net['confirmations'],12)
+            self.assertEqual(net['confirmations'],'12')
 
     def test_depth_adapters_and_source_expiry(self):
         fixtures={
             'Binance':{'bids':[['6','100']]},
             'OKX':{'code':'0','data':[{'ts':str(int(self.now*1000)),'bids':[['6','100','0','2']]}]},
-            'KuCoin':{'code':'200000','data':{'time':int(self.now*1000),'bids':[['6','100']]}}}
+            'Bitget':{'code':'00000','data':{'ts':int(self.now*1000),'b':[['6','100']],'a':[['7','100']]}}}
         for venue,data in fixtures.items():
             with patch.object(c,'fetch',return_value=data):
                 b=c.book(venue,'QNT')
@@ -106,8 +106,8 @@ class CrossVenueReviewChecks(unittest.TestCase):
                 self.assertLessEqual(b['valid_until'],time.time()+15)
         with patch.object(c.gate_review,'fetch',return_value={'current':int(self.now*1000),'update':0,'bids':[['6','100']]}):
             self.assertEqual(c.book('Gate','QNT')['bids'],[['6','100']])
-        with patch.object(c,'fetch',return_value={'code':'200000','data':{'time':int((self.now-20)*1000),'bids':[['6','100']]}}):
-            with self.assertRaises(ValueError):c.book('KuCoin','QNT')
+        with patch.object(c,'fetch',return_value={'code':'00000','data':{'ts':int((self.now-20)*1000),'b':[['6','100']],'a':[['7','100']]}}):
+            with self.assertRaises(ValueError):c.book('Bitget','QNT')
 
     def test_all_market_adapters_reject_wrong_asset(self):
         wrong={'symbols':[{'symbol':'FAKEUSDT','baseAsset':'FAKE','quoteAsset':'USDT'}]}

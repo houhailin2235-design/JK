@@ -1,0 +1,93 @@
+import time,unittest
+from decimal import Decimal
+from unittest.mock import patch
+import cex_anomalies as a
+import cex_market as m
+import cex_review as c
+import wechat_push as push
+
+class AnomalyChecks(unittest.TestCase):
+    def setUp(self):
+        self.now=time.time()
+        self.row={'key':'Bitget:OPUSDT','venue':'Bitget','symbol':'OP','pair':'OPUSDT','price':1.,
+                  'bid':.99,'ask':1.,'volume_h24':100000,'observed_at':self.now,'quote_symbol':'USDT','stale':False}
+    def test_bitget_normalization_and_stocks_closed_by_catalog(self):
+        data={'code':'00000','data':[{'symbol':'OPUSDT','category':'SPOT','ts':str(self.now*1000),
+              'lastPrice':'1.3','bid1Price':'1.29','ask1Price':'1.31','turnover24h':'20000'},
+              {'symbol':'STOCKUSDT','lastPrice':'2','ts':str(self.now*1000)}]}
+        with patch.object(m,'BITGET_ACTIVE',{'OPUSDT'}):
+            rows=m.normalize('Bitget',data,self.now)
+        self.assertEqual(len(rows),1);self.assertEqual(rows[0]['ask'],1.31)
+        with patch.object(m,'BITGET_ACTIVE',None):self.assertEqual(m.normalize('Bitget',data,self.now),[])
+    def test_no_kucoin_runtime_entry(self):
+        self.assertNotIn('KuCoin',m.URLS);self.assertNotIn('KuCoin',c.VENUES)
+        with patch.object(c,'fetch') as fetch:
+            for method in (c.networks,c.market,c.book):
+                with self.assertRaises(ValueError):method('KuCoin','OP')
+            fetch.assert_not_called()
+        self.assertFalse(push.qualifies({**self.row,'venue':'KuCoin','type':'cex_crash','drop_percent':40}))
+    def test_surge_all_retained_venues_and_windows(self):
+        for venue in ('Binance','OKX','Gate','Bitget'):
+            for seconds in (5,30,60):
+                d=a.RiseDetector()
+                row={**self.row,'venue':venue,'key':venue+':OPUSDT'}
+                self.assertFalse(d.observe(row,self.now))
+                events=d.observe({**row,'price':1.25},self.now+seconds)
+                self.assertEqual(events[0]['rise_percent'],25)
+                self.assertEqual(events[0]['window_seconds'],seconds)
+                self.assertFalse(d.observe({**row,'price':1.5},self.now+seconds+1))
+    def test_cross_uses_bid_ask_not_last_or_high(self):
+        peer={**self.row,'venue':'Gate','pair':'OP_USDT','bid':1.3,'ask':1.31,'price':19}
+        result=a.cross_signal(self.row,[peer],self.now)
+        self.assertEqual(result['buy_venue'],'Bitget');self.assertEqual(result['sell_venue'],'Gate')
+        self.assertEqual(result['cex_spread_percent'],30)
+        self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.01,'ask':1.02}],self.now))
+    def test_stale_quote_or_wrong_quote_and_inverted_rejected(self):
+        peer={**self.row,'venue':'Gate','bid':1.3,'ask':1.31}
+        for change in ({'stale':True},{'observed_at':self.now-46},{'quote_symbol':'USDC'},{'inverted':True},{'bid':float('nan')},{'ask':1.0}):
+            self.assertIsNone(a.cross_signal(self.row,[{**peer,**change}],self.now))
+    def test_thresholds_expiry_and_message(self):
+        event={**self.row,'type':'cex_surge','rise_percent':25,'token':'OP'}
+        self.assertTrue(push.qualifies(event))
+        self.assertFalse(push.qualifies({**event,'rise_percent':24.99}))
+        self.assertFalse(push.qualifies({**event,'observed_at':self.now-91}))
+        with patch.object(push,'send') as send:push.send_market({**event,'cex_depth_review':{'high_bid_still_present':False}})
+        self.assertIn('短时拉升 25.00%',send.call_args.args[0])
+        self.assertIn('已回落',send.call_args.args[1]);self.assertIn('不代表可套利',send.call_args.args[1])
+    def test_buy_asks_weighted_not_top_price(self):
+        quantity,left=a.buy_depth([['1','10'],['2','100']],Decimal(50))
+        self.assertEqual(quantity,30);self.assertEqual(left,0)
+        quantity,left=a.buy_depth([['1','10']],Decimal(50))
+        self.assertEqual(quantity,10);self.assertEqual(left,40)
+    def test_depth_review_partial_and_disappeared_gap(self):
+        event={**self.row,'type':'cex_cross_spread','buy_venue':'Binance','sell_venue':'Bitget'}
+        def books(venue,symbol):
+            return {'bids':[['0.9','1000']],'asks':[['1','1000']],'valid_until':self.now+15}
+        with patch.object(c,'book',side_effect=books):
+            review=a.depth_review(event)
+        self.assertLess(review['current_reference_spread_percent'],25)
+        self.assertFalse(review['executable'])
+        self.assertEqual(len(review['amounts']),2)
+        self.assertTrue(all(Decimal(x['book_net_before_transfer_usdt'])<0 for x in review['amounts']))
+        with patch.object(c,'book',return_value={'bids':[['2','1']],'asks':[['1','1']],'valid_until':self.now+15}):
+            review=a.depth_review(event)
+        self.assertTrue(all(x['book_net_before_transfer_usdt'] is None for x in review['amounts']))
+    def test_surge_recent_trades_filters_time(self):
+        event={**self.row,'type':'cex_surge'}
+        fills={'code':'00000','data':[{'ts':str(self.now*1000),'price':'1','size':'5'},
+               {'ts':str((self.now-100)*1000),'price':'19','size':'50'}]}
+        with patch.object(c,'book',return_value={'bids':[['.1','10']],'valid_until':self.now+15}),patch.object(c,'fetch',return_value=fills):
+            result=a.depth_review(event)
+        self.assertEqual(result['recent_high_trade_count'],1);self.assertEqual(result['recent_high_trade_usdt'],5)
+        self.assertFalse(result['high_bid_still_present'])
+    def test_engine_cooldown_and_late_queue(self):
+        engine=a.Engine(lambda e:None,lambda symbol:[])
+        engine.scan(self.row)
+        with patch.object(a.time,'time',return_value=self.now+5):
+            engine.scan({**self.row,'observed_at':self.now+5,'price':1.3})
+        self.assertEqual(engine.jobs.qsize(),1)
+        engine.scan(self.row)
+        self.assertEqual(engine.jobs.qsize(),1)
+
+if __name__=='__main__':unittest.main()
+

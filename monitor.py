@@ -12,6 +12,7 @@ import flap_apps
 import gate_review
 import dex_quotes
 import cex_review
+import cex_anomalies
 import logging
 from logging.handlers import RotatingFileHandler
 
@@ -207,6 +208,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/cex-review.js':
             body=(ROOT/'cex-review.js').read_bytes()
             self.send_response(200);self.send_header('Content-Type','application/javascript; charset=utf-8');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(body);return
+        if self.path=='/api/cex-anomalies/status':self.push_response(cex_anomalies.status());return
         if self.path=='/api/cex-review/status':self.push_response(cex_review.status());return
         if self.path=='/api/equation/status':self.push_response(equation_news.status());return
         if self.path=='/api/arb/assets':self.push_response(json.loads((ROOT/'data/arb-assets.json').read_text(encoding='utf-8')));return
@@ -258,3 +260,4 @@ if __name__=='__main__':
         threading.Thread(target=cex_review.run,args=(quote_inputs,),daemon=True).start()
         print(f'Local dashboard: http://127.0.0.1:{args.port}',flush=True)
         server.serve_forever()
+
