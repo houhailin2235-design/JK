@@ -37,13 +37,15 @@ class AnomalyChecks(unittest.TestCase):
                 self.assertEqual(events[0]['window_seconds'],seconds)
                 self.assertFalse(d.observe({**row,'price':1.5},self.now+seconds+1))
     def test_cross_uses_bid_ask_not_last_or_high(self):
-        peer={**self.row,'venue':'Gate','pair':'OP_USDT','bid':1.3,'ask':1.31,'price':19}
+        peer={**self.row,'venue':'Gate','pair':'OP_USDT','bid':1.6,'ask':1.61,'price':19}
         result=a.cross_signal(self.row,[peer],self.now)
         self.assertEqual(result['buy_venue'],'Bitget');self.assertEqual(result['sell_venue'],'Gate')
-        self.assertEqual(result['cex_spread_percent'],30)
+        self.assertEqual(result['cex_spread_percent'],60)
+        self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.4999,'ask':1.51}],self.now))
+        self.assertEqual(a.cross_signal(self.row,[{**peer,'bid':1.5,'ask':1.51}],self.now)['cex_spread_percent'],50)
         self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.01,'ask':1.02}],self.now))
     def test_stale_quote_or_wrong_quote_and_inverted_rejected(self):
-        peer={**self.row,'venue':'Gate','bid':1.3,'ask':1.31}
+        peer={**self.row,'venue':'Gate','bid':1.6,'ask':1.61}
         for change in ({'stale':True},{'observed_at':self.now-46},{'quote_symbol':'USDC'},{'inverted':True},{'bid':float('nan')},{'ask':1.0}):
             self.assertIsNone(a.cross_signal(self.row,[{**peer,**change}],self.now))
     def test_thresholds_expiry_and_message(self):
@@ -115,23 +117,23 @@ class AnomalyChecks(unittest.TestCase):
     def test_name_matched_candidate_push_is_distinct_and_bounded_by_depth(self):
         identity={'name_match':True,'contract_conflict':False,'rows':[{'venue':v,'identity_verified':False,'project_name':n}
                   for v,n in [('Gate','Fusionist'),('Bitget','Fsnst')]]}
-        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':30,'buy_venue':'Gate','sell_venue':'Bitget',
+        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':60,'buy_venue':'Gate','sell_venue':'Bitget',
                'token':'ACE','cex_depth_review':{'asset_identity':identity,'book_valid_until':self.now+15,
-                'current_reference_spread_percent':30,'amounts':[{'input_usdt':50,'full_depth':True,'book_net_before_transfer_usdt':'4'}]}}
+                'current_reference_spread_percent':60,'amounts':[{'input_usdt':50,'full_depth':True,'book_net_before_transfer_usdt':'4'}]}}
         self.assertTrue(push.qualifies(event))
         with patch.object(push,'send') as send:push.send_market(event)
         self.assertIn('名称匹配候选',send.call_args.args[0]);self.assertIn('CA未确认',send.call_args.args[1])
         identity['contract_conflict']=True
         self.assertFalse(push.qualifies(event))
     def test_cross_push_requires_identity_live_gap_and_full_amount(self):
-        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':30,
+        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':60,
                'buy_venue':'Gate','sell_venue':'Bitget','cex_depth_review':{
                    'asset_identity':{'rows':[{'venue':v,'identity_verified':True} for v in ('Gate','Bitget')]},
-                   'book_valid_until':self.now+15,'current_reference_spread_percent':30,
+                   'book_valid_until':self.now+15,'current_reference_spread_percent':60,
                    'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'4'}]}}
         self.assertTrue(a.cross_push_check(event,self.now)[0]);self.assertTrue(push.qualifies(event))
         for change in ({'asset_identity':{'rows':[{'venue':'Gate','identity_verified':True}]}},
-                       {'book_valid_until':self.now-1},{'current_reference_spread_percent':24.99},
+                       {'book_valid_until':self.now-1},{'current_reference_spread_percent':49.99},
                        {'amounts':[{'full_depth':False,'book_net_before_transfer_usdt':'700'}]},
                        {'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'NaN'}]},
                        {'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'-1'}]}):
@@ -139,7 +141,7 @@ class AnomalyChecks(unittest.TestCase):
             self.assertFalse(a.cross_push_check(failed,self.now)[0]);self.assertFalse(push.qualifies(failed))
     def test_pending_retries_bounded_and_do_not_blacklist_token(self):
         engine=a.Engine(lambda e:None,lambda symbol:[])
-        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':30}
+        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':60}
         engine.schedule_retry(event)
         due,seq,retry=engine.retries.get_nowait()
         self.assertEqual(retry['review_attempt'],1);self.assertEqual(event.get('review_attempt',0),0)

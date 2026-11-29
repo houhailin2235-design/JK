@@ -8,10 +8,12 @@ assert.match(label([{venue:'Gate',identity_verified:true},{venue:'Gate',identity
 assert.doesNotMatch(label([{venue:'Gate',identity_verified:'true'}]),/全部已确认/);
 assert.match(label([{venue:'Gate'},{venue:'Bitget'}],{name_match:true,contract_conflict:false}),/名称匹配候选（CA待核实）/);
 const notify=vm.runInNewContext('('+html.match(/function anomalyNotifyEligible\(a,now=[\s\S]*?\n\}/)[0]+')');
-const event={type:'cex_cross_spread',price:1,observed_at:100,cex_spread_percent:30,buy_venue:'Gate',sell_venue:'Bitget',cex_depth_review:{
+const event={type:'cex_cross_spread',price:1,observed_at:100,cex_spread_percent:60,buy_venue:'Gate',sell_venue:'Bitget',cex_depth_review:{
   asset_identity:{rows:[{venue:'Gate',identity_verified:true},{venue:'Bitget',identity_verified:true}]},
-  book_valid_until:115,current_reference_spread_percent:30,amounts:[{full_depth:true,book_net_before_transfer_usdt:'4'}]}};
+  book_valid_until:115,current_reference_spread_percent:60,amounts:[{full_depth:true,book_net_before_transfer_usdt:'4'}]}};
 assert.equal(notify(event,100),true);
+assert.equal(notify({...event,cex_spread_percent:49.99},100),false);
+assert.equal(notify({...event,cex_spread_percent:50,cex_depth_review:{...event.cex_depth_review,current_reference_spread_percent:50}},100),true);
 assert.equal(notify(event,116),false);
 assert.equal(notify({...event,cex_depth_review:{...event.cex_depth_review,asset_identity:{rows:[]}}},100),false);
 assert.equal(notify({...event,cex_depth_review:{...event.cex_depth_review,current_reference_spread_percent:24}},100),false);

@@ -164,7 +164,7 @@ def send_market(a):
         else:
             current=review.get('current_reference_spread_percent')
             lines.append(f"最新盘口参考价差：{current if current is not None else '未取得'}%")
-            if current is not None and current<25:lines.append('当前价差已低于25%，原异常可能已消失')
+            if current is not None and current<50:lines.append('当前价差已低于50%，已不符合跨平台提醒阈值')
             for row in review.get('amounts',[]):
                 lines.append(f"{row['input_usdt']} USDT盘口测算：{row.get('book_net_before_transfer_usdt','未取得')}（转账前预算差额）")
         lines.extend(review.get('errors',[]))
