@@ -51,6 +51,16 @@ def unwrap(data,code):
     if not isinstance(data,dict) or str(data.get('code'))!=code:raise ValueError('接口未返回成功结果')
     return data['data']
 
+def bool_status(value):
+    if isinstance(value,bool):return value
+    if isinstance(value,str) and value.lower() in ('true','false'):return value.lower()=='true'
+    return None
+
+def enabled_from_disabled(*values):
+    flags=[bool_status(value) for value in values]
+    if any(value is True for value in flags):return False
+    return True if flags and all(value is False for value in flags) else None
+
 def binance_networks(symbol):
     key=os.environ.get('BINANCE_READ_API_KEY','');secret=os.environ.get('BINANCE_READ_API_SECRET','')
     if not key or not secret:raise ValueError('币安充值网络待核实：未配置只读API')
@@ -88,15 +98,16 @@ def networks(venue,symbol):
         data=cached('bitget:networks',lambda:unwrap(fetch('https://api.bitget.com/api/v3/market/coins'),'00000'))
         d=next((x for x in data if x.get('coin')==symbol),None)
         if not d:raise ValueError('Bitget未返回该资产网络')
-        return [{'name':x.get('chain'),'ca':x.get('contractAddress'),'deposit':x.get('rechargeable')=='true',
-                 'withdraw':x.get('withdrawable')=='true','minimum':x.get('minDepositAmount'),
+        return [{'name':x.get('chain'),'ca':x.get('contractAddress'),'deposit':bool_status(x.get('rechargeable')),
+                 'withdraw':bool_status(x.get('withdrawable')),'minimum':x.get('minDepositAmount'),
                  'confirmations':x.get('depositConfirm'),'deposit_fee':None} for x in d.get('chains',[])]
     if venue=='Gate':
         d=cached('gate:networks:'+symbol,lambda:gate_review.fetch('/spot/currencies/'+symbol))
         if d.get('currency')!=symbol:raise ValueError('Gate资产不符')
         return [{'name':n.get('name'),'project_name':d.get('name'),'ca':n.get('addr'),
-                 'deposit':n.get('deposit_disabled') is False and d.get('deposit_disabled') is False,
-                 'withdraw':n.get('withdraw_disabled') is False and d.get('withdraw_disabled') is False,
+                 'deposit':enabled_from_disabled(n.get('deposit_disabled'),d.get('deposit_disabled')),
+                 'withdraw':enabled_from_disabled(n.get('withdraw_disabled'),d.get('withdraw_disabled')),
+                 'withdraw_delayed':bool_status(d.get('withdraw_delayed')),
                  'minimum':None,'confirmations':None,'deposit_fee':None} for n in d.get('chains',[])]
     raise ValueError('该平台已停用')
 
@@ -181,7 +192,7 @@ def review_venue(venue,symbol,chain,ca,buy,config):
         return _review_venue(venue,symbol,chain,ca,buy,config)
 
 def _review_venue(venue,symbol,chain,ca,buy,config):
-    result={'venue':venue,'symbol':symbol,'identity_verified':False,'deposit_enabled':None,
+    result={'venue':venue,'symbol':symbol,'identity_verified':False,'deposit_enabled':None,'withdraw_enabled':None,
             'conditional_net_usdt':None,'executable':False,'blocked_reasons':[]}
     reasons=result['blocked_reasons']
     try:
@@ -192,6 +203,7 @@ def _review_venue(venue,symbol,chain,ca,buy,config):
             ns=networks(venue,symbol);n=match_network(ns,chain,ca,venue,symbol,config)
             result['networks']=ns;result['identity_verified']=n is not None
             result['deposit_enabled']=n.get('deposit') if n else None
+            result['withdraw_enabled']=n.get('withdraw') if n else None
             if not n:reasons.append('链和完整CA身份未核实')
             elif n.get('deposit') is not True:reasons.append('匹配网络充值关闭或未知')
             result['deposit_minimum']=n.get('minimum') if n else None

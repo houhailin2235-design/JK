@@ -145,6 +145,27 @@ class AnomalyChecks(unittest.TestCase):
         with patch.object(c,'networks',return_value=[]),patch.object(a,'project_name',side_effect=lambda v,s,n:'Definitive' if v=='Gate' else 'edgeX'):
             result=a.identity_review({'Gate','Bitget'},'EDGE')
         self.assertTrue(result['details_missing']);self.assertTrue(result['name_conflict'])
+    def test_funding_direction_requires_buy_withdraw_and_sell_deposit(self):
+        ca='0x'+'1'*40
+        def identity(buy_withdraw=True,sell_deposit=True,other_ca=ca):
+            return {'rows':[{'venue':'Gate','funding_networks':a.funding_networks([{'name':'ETH','ca':ca,'withdraw':buy_withdraw,'deposit':False}])},
+                            {'venue':'Bitget','funding_networks':a.funding_networks([{'name':'ERC20','ca':other_ca,'withdraw':False,'deposit':sell_deposit}])}]}
+        self.assertEqual(a.funding_review(identity(),'Gate','Bitget')['status'],'open')
+        self.assertEqual(a.funding_review(identity(False),'Gate','Bitget')['status'],'blocked')
+        self.assertEqual(a.funding_review(identity(True,False),'Gate','Bitget')['status'],'blocked')
+        self.assertEqual(a.funding_review(identity(None),'Gate','Bitget')['status'],'unknown')
+        self.assertEqual(a.funding_review(identity(other_ca='0x'+'2'*40),'Gate','Bitget')['status'],'unknown')
+        self.assertEqual(a.funding_review(identity(),'Bitget','Gate')['status'],'blocked')
+    def test_funding_unknown_and_delayed_never_claim_normal(self):
+        self.assertEqual(c.bool_status('true'),True);self.assertIsNone(c.bool_status(None));self.assertIsNone(c.bool_status(1))
+        self.assertIsNone(c.enabled_from_disabled(False,None));self.assertFalse(c.enabled_from_disabled(True,None))
+        self.assertTrue(c.enabled_from_disabled(False,False))
+        ca='0x'+'1'*40
+        items=[{'name':'BSC','ca':ca,'withdraw':True,'withdraw_delayed':True,'deposit':True}]
+        networks=a.funding_networks(items)
+        self.assertIn('延迟',networks[0]['summary'])
+        identity={'rows':[{'venue':v,'funding_networks':networks} for v in ('Gate','Bitget')]}
+        self.assertEqual(a.funding_review(identity,'Gate','Bitget')['status'],'unknown')
     def test_cross_push_requires_identity_live_gap_and_full_amount(self):
         event={**self.row,'type':'cex_cross_spread','cex_spread_percent':60,
                'buy_venue':'Gate','sell_venue':'Bitget','cex_depth_review':{

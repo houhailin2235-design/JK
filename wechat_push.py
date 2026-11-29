@@ -159,6 +159,12 @@ def send_market(a):
             lines.append('资产身份：'+('全部已确认（本次比较平台）' if confirmed else '名称匹配候选，CA未确认' if name_candidate else '身份资料缺失，未确认同一资产' if missing_candidate else '待核实 / 部分已确认'))
             for row in rows:
                 lines.append(row['venue']+' · '+(row.get('project_name') or '项目全称未知')+'：'+('已确认' if row.get('identity_verified') is True else 'CA待核实')+'；'+row.get('reason',''))
+                lines.append(row['venue']+'充提：'+row.get('funding_summary','未知'))
+        funding=review.get('funding_review')
+        if funding:
+            lines.append('核对时充提：'+funding['summary'])
+            lines.append(funding['note'])
+            if funding.get('status')=='blocked':title+='（充提受限）'
         lines.append(f"复核时买一：{review.get('current_best_bid','未取得')}")
         if surge:
             lines.append('高价买盘仍接近异常价' if review.get('high_bid_still_present') else '高价买盘未确认或已回落，可能是瞬时插针')

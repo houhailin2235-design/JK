@@ -36,7 +36,7 @@ function drawCrossResult(r,host){
   host.append(note);
   if(r.error){const error=document.createElement('p');error.textContent=r.error;host.append(error);}
   const table=document.createElement('table'),head=document.createElement('thead'),hr=document.createElement('tr');
-  for(const name of ['卖出平台','可卖数量 / 盘口覆盖','扣预算后条件差额↓','链+CA / 充值','状态及原因']){
+  for(const name of ['卖出平台','可卖数量 / 盘口覆盖','扣预算后条件差额↓','链+CA / 充值 / 提现','状态及原因']){
     const th=document.createElement('th');th.textContent=name;hr.append(th);
   }
   head.append(hr);table.append(head);
@@ -46,7 +46,7 @@ function drawCrossResult(r,host){
     cell(tr,row.venue+' '+(row.pair||''));
     cell(tr,(row.quantity||'—')+' / '+(row.filled_quantity||'—'));
     cell(tr,row.conditional_net_usdt===null||row.conditional_net_usdt===undefined?'未计算':row.conditional_net_usdt+' USDT（预算）');
-    cell(tr,(row.identity_verified?'匹配':'未核实')+' / '+(row.deposit_enabled===true?'开放':row.deposit_enabled===false?'关闭':'未知'));
+    cell(tr,(row.identity_verified?'匹配':'未核实')+' / '+(row.deposit_enabled===true?'开放':row.deposit_enabled===false?'关闭':'未知')+' / '+(row.withdraw_enabled===true?'开放':row.withdraw_enabled===false?'关闭':'未知'));
     const status=cell(tr,crossCategory(row)+'；'+(row.blocked_reasons||[]).join('；'));
     status.style.cssText='white-space:normal;min-width:260px;max-width:500px';
     body.append(tr);

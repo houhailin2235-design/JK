@@ -161,6 +161,44 @@ def project_name(venue,symbol,networks):
         except Exception:pass
     return ''
 
+def funding_word(value):
+    return '开放' if value is True else '关闭' if value is False else '未知'
+
+def funding_networks(items):
+    result=[]
+    for item in items:
+        name=str(item.get('name') or '未识别网络')[:60]
+        chain=next((c for c,aliases in cex_review.ALIASES.items() if name.upper() in aliases),None)
+        ca=str(item.get('ca') or '')
+        full_ca=ca.lower() if re.fullmatch(r'0x[0-9a-fA-F]{40}',ca) and int(ca[2:],16)>0 else None
+        deposit=cex_review.bool_status(item.get('deposit'));withdraw=cex_review.bool_status(item.get('withdraw'))
+        delayed=cex_review.bool_status(item.get('withdraw_delayed'))
+        result.append({'network':name,'chain':chain,'ca':full_ca,'deposit':deposit,'withdraw':withdraw,
+                       'withdraw_delayed':delayed,'minimum_deposit':item.get('minimum'),
+                       'summary':name+'：充值'+funding_word(deposit)+' / 提现'+funding_word(withdraw)+('（延迟）' if delayed else '')})
+    return result
+
+def funding_review(identity,buy_venue,sell_venue):
+    """Publicized status of the outbound/inbound legs, not a transfer simulation."""
+    rows={row['venue']:row for row in identity.get('rows',[])}
+    buy=rows.get(buy_venue,{}).get('funding_networks',[])
+    sell=rows.get(sell_venue,{}).get('funding_networks',[])
+    routes=[]
+    for outbound in buy:
+        for inbound in sell:
+            if not outbound.get('chain') or not outbound.get('ca'):continue
+            if (outbound['chain'],outbound['ca'])!=(inbound.get('chain'),inbound.get('ca')):continue
+            status='blocked' if outbound['withdraw'] is False or inbound['deposit'] is False else 'delayed' if outbound.get('withdraw_delayed') is True else 'open' if outbound['withdraw'] is True and inbound['deposit'] is True else 'unknown'
+            routes.append({'chain':outbound['chain'],'ca':outbound['ca'],'withdraw':outbound['withdraw'],
+                           'deposit':inbound['deposit'],'status':status})
+    state='open' if any(r['status']=='open' for r in routes) else 'blocked' if routes and all(r['status']=='blocked' for r in routes) else 'unknown'
+    words={'open':'至少一条同链同CA通道的提现和充值均显示开放',
+           'blocked':'已匹配的同链同CA通道均有充值或提现关闭',
+           'unknown':'未确认可用的同链同CA充提通道（未知或延迟）'}
+    return {'buy_venue':buy_venue,'sell_venue':sell_venue,'status':state,'routes':routes,
+            'checked_at':identity.get('checked_at'),'summary':buy_venue+'提现 → '+sell_venue+'充值：'+words[state],
+            'note':'平台接口状态，资料可能缓存60秒；未验证账户限制、实际转账和到账时间。'}
+
 def identity_review(venues,symbol):
     """Confirm only a shared, complete EVM CA on a recognized common network."""
     evidence={};rows=[]
@@ -172,7 +210,7 @@ def identity_review(venues,symbol):
         jobs={v:pool.submit(load,v) for v in sorted(venues)}
         for venue,job in jobs.items():
             keys=set();reason='未找到可交叉核实的链和完整CA'
-            name=''
+            name='';items=[]
             try:
                 items,name,failed=job.result()
                 if failed:reason='网络资料不可用或未配置只读API，身份待核实'
@@ -184,7 +222,9 @@ def identity_review(venues,symbol):
             except Exception:
                 reason='网络资料不可用或未配置只读API，身份待核实'
             evidence[venue]=keys
-            rows.append({'venue':venue,'identity_verified':False,'project_name':name,'reason':reason})
+            funding=funding_networks(items)
+            rows.append({'venue':venue,'identity_verified':False,'project_name':name,'reason':reason,
+                         'funding_networks':funding,'funding_summary':'；'.join(n['summary'] for n in funding) if funding else '充提状态未知（接口不可用、未配置或未返回网络）'})
     common=set.intersection(*evidence.values()) if len(evidence)>=2 else set()
     if common:
         for row in rows:row.update(identity_verified=True,reason='交易所返回的同链完整CA一致')
@@ -207,7 +247,9 @@ def depth_review(event):
     books={}
     wanted={venue}
     if event['type']=='cex_cross_spread':wanted.add(event['buy_venue'])
-    if event['type']=='cex_cross_spread':result['asset_identity']=identity_review(wanted,symbol)
+    if event['type']=='cex_cross_spread':
+        result['asset_identity']=identity_review(wanted,symbol)
+        result['funding_review']=funding_review(result['asset_identity'],event['buy_venue'],venue)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         futures={pool.submit(cex_review.book,v,symbol):v for v in wanted}
         for f,v in futures.items():
