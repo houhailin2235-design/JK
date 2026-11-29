@@ -6,6 +6,15 @@ assert.match(label([{venue:'Gate',identity:'verified'},{venue:'OKX',identity:'ve
 assert.match(label([{venue:'Gate',identity:'verified'},{venue:'OKX',identity:'candidate'}]),/部分已确认/);
 assert.match(label([{venue:'Gate',identity_verified:true},{venue:'Gate',identity_verified:false}]),/身份待核实/);
 assert.doesNotMatch(label([{venue:'Gate',identity_verified:'true'}]),/全部已确认/);
+const notify=vm.runInNewContext('('+html.match(/function anomalyNotifyEligible\(a,now=[\s\S]*?\n\}/)[0]+')');
+const event={type:'cex_cross_spread',price:1,observed_at:100,cex_spread_percent:30,buy_venue:'Gate',sell_venue:'Bitget',cex_depth_review:{
+  asset_identity:{rows:[{venue:'Gate',identity_verified:true},{venue:'Bitget',identity_verified:true}]},
+  book_valid_until:115,current_reference_spread_percent:30,amounts:[{full_depth:true,book_net_before_transfer_usdt:'4'}]}};
+assert.equal(notify(event,100),true);
+assert.equal(notify(event,116),false);
+assert.equal(notify({...event,cex_depth_review:{...event.cex_depth_review,asset_identity:{rows:[]}}},100),false);
+assert.equal(notify({...event,cex_depth_review:{...event.cex_depth_review,current_reference_spread_percent:24}},100),false);
+assert.equal(notify({type:'cex_surge',price:1,observed_at:100,rise_percent:25},100),true);
 for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);
 console.log('identity summary, partial confirmation and inline JS checks passed');
 

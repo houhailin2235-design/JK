@@ -88,6 +88,28 @@ class AnomalyChecks(unittest.TestCase):
             result=a.identity_review({'Binance','Gate'},'ACE')
         self.assertFalse(result['all_confirmed']);self.assertEqual(len(result['rows']),2)
         self.assertNotIn('private error',str(result))
+    def test_cross_push_requires_identity_live_gap_and_full_amount(self):
+        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':30,
+               'buy_venue':'Gate','sell_venue':'Bitget','cex_depth_review':{
+                   'asset_identity':{'rows':[{'venue':v,'identity_verified':True} for v in ('Gate','Bitget')]},
+                   'book_valid_until':self.now+15,'current_reference_spread_percent':30,
+                   'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'4'}]}}
+        self.assertTrue(a.cross_push_check(event,self.now)[0]);self.assertTrue(push.qualifies(event))
+        for change in ({'asset_identity':{'rows':[{'venue':'Gate','identity_verified':True}]}},
+                       {'book_valid_until':self.now-1},{'current_reference_spread_percent':24.99},
+                       {'amounts':[{'full_depth':False,'book_net_before_transfer_usdt':'700'}]},
+                       {'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'NaN'}]},
+                       {'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'-1'}]}):
+            failed={**event,'cex_depth_review':{**event['cex_depth_review'],**change}}
+            self.assertFalse(a.cross_push_check(failed,self.now)[0]);self.assertFalse(push.qualifies(failed))
+    def test_pending_retries_bounded_and_do_not_blacklist_token(self):
+        engine=a.Engine(lambda e:None,lambda symbol:[])
+        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':30}
+        engine.schedule_retry(event)
+        due,seq,retry=engine.retries.get_nowait()
+        self.assertEqual(retry['review_attempt'],1);self.assertEqual(event.get('review_attempt',0),0)
+        engine.schedule_retry({**event,'review_attempt':2})
+        self.assertTrue(engine.retries.empty());self.assertEqual(engine.last,{})
     def test_surge_recent_trades_filters_time(self):
         event={**self.row,'type':'cex_surge'}
         fills={'code':'00000','data':[{'ts':str(self.now*1000),'price':'1','size':'5'},

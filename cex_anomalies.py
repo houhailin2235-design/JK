@@ -25,6 +25,29 @@ def qualifies(a,now):
     if a.get('stale') or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in (value,price,observed)):return False
     return value>=25 and price>0 and -5<=now-observed<=90
 
+def cross_push_check(event,now):
+    """A filtered market candidate, never an assertion of executable arbitrage."""
+    if not qualifies(event,now):return False,'异常报价过期或未达25%'
+    review=event.get('cex_depth_review') or {}
+    identity=review.get('asset_identity') or {}
+    rows=identity.get('rows') or []
+    expected={event.get('buy_venue'),event.get('sell_venue')}
+    if len(expected)!=2 or None in expected:return False,'比较平台缺失'
+    if not rows or {r.get('venue') for r in rows}!=expected or not all(r.get('identity_verified') is True for r in rows):
+        return False,'参与比较的平台资产身份未全部确认'
+    until=review.get('book_valid_until')
+    if isinstance(until,bool) or not isinstance(until,(int,float)) or not math.isfinite(until) or until<=now:
+        return False,'最新盘口复核已过期或不可用'
+    gap=review.get('current_reference_spread_percent')
+    if isinstance(gap,bool) or not isinstance(gap,(int,float)) or not math.isfinite(gap) or gap<25:
+        return False,'最新盘口价差未达25%'
+    for row in review.get('amounts',[]):
+        try:
+            net=Decimal(str(row.get('book_net_before_transfer_usdt')))
+            if row.get('full_depth') is True and net.is_finite() and net>0:return True,'身份一致且最新盘口金额复核通过；转账及到账条件待核实'
+        except Exception:pass
+    return False,'未取得覆盖交易手续费预算的完整金额盘口'
+
 class RiseDetector:
     def __init__(self):self.history=collections.defaultdict(collections.deque);self.last={}
     def observe(self,row,now):
@@ -163,6 +186,26 @@ class Engine:
     def __init__(self,publish,peers):
         self.publish=publish;self.peers=peers;self.rises=RiseDetector();self.last={}
         self.jobs=queue.Queue(maxsize=40);self.guard=threading.Lock()
+        self.retries=queue.PriorityQueue(maxsize=40);self.retry_sequence=0
+    def schedule_retry(self,event):
+        attempt=event.get('review_attempt',0)
+        if attempt>=2 or time.time()-event['observed_at']>65:return
+        retry={**event,'review_attempt':attempt+1}
+        with self.guard:
+            self.retry_sequence+=1
+            try:self.retries.put_nowait((time.monotonic()+20,self.retry_sequence,retry))
+            except queue.Full:
+                with LOCK:STATE['queue_dropped']+=1
+    def retry_worker(self):
+        while True:
+            due,sequence,event=self.retries.get()
+            try:
+                while time.monotonic()<due:time.sleep(max(0,min(1,due-time.monotonic())))
+                if qualifies(event,time.time()):
+                    try:self.jobs.put_nowait(event)
+                    except queue.Full:
+                        with LOCK:STATE['queue_dropped']+=1
+            finally:self.retries.task_done()
     def scan(self,row):
         now=time.time()
         if row.get('stale') or row.get('volume_h24',0)<10000 or row.get('quote_symbol')!='USDT' or excluded(row):return
@@ -192,6 +235,9 @@ class Engine:
                     review.setdefault('errors',[]).append('盘口复核已过期，请重新查询')
                     for row in review.get('amounts',[]):row.update(book_net_before_transfer_usdt=None,full_depth=False)
                 event['cex_depth_review']=review
+                if event['type']=='cex_cross_spread':
+                    event['push_cross_eligible'],event['push_cross_reason']=cross_push_check(event,time.time())
+                    if not event['push_cross_eligible']:self.schedule_retry(event)
                 self.publish(event)
                 with LOCK:
                     STATE['reviews'].insert(0,event);del STATE['reviews'][60:]
@@ -289,7 +335,8 @@ def start(publish,state,state_lock):
             updated[0]=time.monotonic()
         return index.get(symbol,[])
     engine=Engine(publish,peers)
-    threading.Thread(target=engine.worker,daemon=True).start()
+    for _ in range(2):threading.Thread(target=engine.worker,daemon=True).start()
+    threading.Thread(target=engine.retry_worker,daemon=True).start()
     threading.Thread(target=bitget_stream,args=(engine,state,state_lock),daemon=True).start()
     return engine
 

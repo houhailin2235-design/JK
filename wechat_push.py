@@ -34,6 +34,9 @@ def qualifies(a):
     if a.get("type")=="newsflash":return bool(a.get("news_id"))
     if a.get('venue')=='KuCoin' or a.get('chain')=='KuCoin' or a.get('buy_venue')=='KuCoin' or a.get('sell_venue')=='KuCoin':return False
     if excluded(a):return False
+    if a.get('type')=='cex_cross_spread':
+        from cex_anomalies import cross_push_check
+        return cross_push_check(a,time.time())[0]
     if a.get('type') in ('cex_surge','cex_cross_spread'):
         from cex_anomalies import qualifies as anomaly_qualifies
         return anomaly_qualifies(a,time.time())
