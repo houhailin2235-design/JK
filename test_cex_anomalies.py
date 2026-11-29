@@ -125,6 +125,26 @@ class AnomalyChecks(unittest.TestCase):
         self.assertIn('名称匹配候选',send.call_args.args[0]);self.assertIn('CA未确认',send.call_args.args[1])
         identity['contract_conflict']=True
         self.assertFalse(push.qualifies(event))
+    def test_missing_metadata_push_does_not_override_conflicts_or_price_depth(self):
+        identity={'details_missing':True,'name_conflict':False,'contract_conflict':False,
+                  'rows':[{'venue':v,'identity_verified':False,'project_name':''} for v in ('Binance','Bitget')]}
+        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':60,'buy_venue':'Binance','sell_venue':'Bitget',
+               'token':'ACE','cex_depth_review':{'asset_identity':identity,'book_valid_until':self.now+15,
+                'current_reference_spread_percent':60,'amounts':[{'input_usdt':50,'full_depth':True,'book_net_before_transfer_usdt':'4'}]}}
+        self.assertTrue(push.qualifies(event))
+        with patch.object(push,'send') as send:push.send_market(event)
+        self.assertIn('身份待核实候选',send.call_args.args[0]);self.assertIn('未确认同一资产',send.call_args.args[1])
+        for field in ('name_conflict','contract_conflict'):
+            identity[field]=True;self.assertFalse(push.qualifies(event));identity[field]=False
+        event['cex_depth_review']['current_reference_spread_percent']=49.99
+        self.assertFalse(push.qualifies(event))
+    def test_missing_data_and_known_name_conflict_are_separate(self):
+        with patch.object(c,'networks',side_effect=ValueError('missing')),patch.object(c,'market',return_value={}):
+            result=a.identity_review({'Gate','Bitget'},'EDGE')
+        self.assertTrue(result['details_missing']);self.assertFalse(result['name_conflict'])
+        with patch.object(c,'networks',return_value=[]),patch.object(a,'project_name',side_effect=lambda v,s,n:'Definitive' if v=='Gate' else 'edgeX'):
+            result=a.identity_review({'Gate','Bitget'},'EDGE')
+        self.assertTrue(result['details_missing']);self.assertTrue(result['name_conflict'])
     def test_cross_push_requires_identity_live_gap_and_full_amount(self):
         event={**self.row,'type':'cex_cross_spread','cex_spread_percent':60,
                'buy_venue':'Gate','sell_venue':'Bitget','cex_depth_review':{

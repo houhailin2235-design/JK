@@ -39,7 +39,8 @@ def cross_push_check(event,now):
     complete=bool(rows) and {r.get('venue') for r in rows}==expected
     confirmed=complete and all(r.get('identity_verified') is True for r in rows)
     named=complete and identity.get('name_match') is True and identity.get('contract_conflict') is False
-    if not confirmed and not named:return False,'平台身份未全部确认，且名称缺失、不对应或CA冲突'
+    missing=complete and identity.get('details_missing') is True and identity.get('name_conflict') is False and identity.get('contract_conflict') is False
+    if not confirmed and not named and not missing:return False,'平台项目名称不对应、CA冲突或缺少有效核验记录'
     until=review.get('book_valid_until')
     if isinstance(until,bool) or not isinstance(until,(int,float)) or not math.isfinite(until) or until<=now:
         return False,'最新盘口复核已过期或不可用'
@@ -50,7 +51,7 @@ def cross_push_check(event,now):
         try:
             net=Decimal(str(row.get('book_net_before_transfer_usdt')))
             if row.get('full_depth') is True and net.is_finite() and net>0:
-                return True,('身份一致' if confirmed else '名称匹配候选，CA身份未确认')+'且最新盘口金额复核通过；转账及到账条件待核实'
+                return True,('身份一致' if confirmed else '名称匹配候选，CA身份未确认' if named else '身份资料缺失候选，资产身份未确认')+'且最新盘口金额复核通过；转账及到账条件待核实'
         except Exception:pass
     return False,'未取得覆盖交易手续费预算的完整金额盘口'
 
@@ -192,8 +193,11 @@ def identity_review(venues,symbol):
     chains=[{chain for chain,ca in keys} for keys in evidence.values()]
     shared_chains=set.intersection(*chains) if len(chains)>=2 else set()
     conflict=not common and any(not set.intersection(*[{ca for c,ca in keys if c==chain} for keys in evidence.values()]) for chain in shared_chains)
+    name_conflict=not common and len(names)>=2 and all(names) and not name_match
+    details_missing=any(not row['project_name'] or not evidence[row['venue']] for row in rows)
     return {'rows':rows,'all_confirmed':bool(common),'checked_at':time.time(),
             'name_match':name_match,'name_reference':reference_name,'contract_conflict':conflict,
+            'name_conflict':bool(name_conflict),'details_missing':details_missing,
             'common_contracts':[{'chain':chain,'ca':ca} for chain,ca in sorted(common)]}
 
 

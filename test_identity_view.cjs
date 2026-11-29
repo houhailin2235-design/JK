@@ -21,6 +21,11 @@ const candidate={...event,cex_depth_review:{...event.cex_depth_review,asset_iden
 assert.equal(notify(candidate,100),true);
 candidate.cex_depth_review.asset_identity.contract_conflict=true;
 assert.equal(notify(candidate,100),false);
+const missing={...event,cex_depth_review:{...event.cex_depth_review,asset_identity:{details_missing:true,name_conflict:false,contract_conflict:false,rows:[{venue:'Gate'},{venue:'Bitget'}]}}};
+assert.equal(notify(missing,100),true);
+assert.match(label(missing.cex_depth_review.asset_identity.rows,missing.cex_depth_review.asset_identity),/身份待核实候选（资料缺失）/);
+missing.cex_depth_review.asset_identity.name_conflict=true;
+assert.equal(notify(missing,100),false);
 assert.equal(notify({type:'cex_surge',price:1,observed_at:100,rise_percent:25},100),true);
 for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);
 console.log('identity summary, partial confirmation and inline JS checks passed');

@@ -154,7 +154,9 @@ def send_market(a):
             confirmed=bool(rows) and all(r.get('identity_verified') is True for r in rows)
             name_candidate=identity.get('name_match') is True and identity.get('contract_conflict') is False
             if not surge and name_candidate and not confirmed:title=f"跨平台价差·名称匹配候选 {value:.2f}% · {a.get('token','')}"
-            lines.append('资产身份：'+('全部已确认（本次比较平台）' if confirmed else '名称匹配候选，CA未确认' if name_candidate else '待核实 / 部分已确认'))
+            missing_candidate=identity.get('details_missing') is True and identity.get('name_conflict') is False and identity.get('contract_conflict') is False
+            if not surge and missing_candidate and not confirmed and not name_candidate:title=f"跨平台价差·身份待核实候选 {value:.2f}% · {a.get('token','')}"
+            lines.append('资产身份：'+('全部已确认（本次比较平台）' if confirmed else '名称匹配候选，CA未确认' if name_candidate else '身份资料缺失，未确认同一资产' if missing_candidate else '待核实 / 部分已确认'))
             for row in rows:
                 lines.append(row['venue']+' · '+(row.get('project_name') or '项目全称未知')+'：'+('已确认' if row.get('identity_verified') is True else 'CA待核实')+'；'+row.get('reason',''))
         lines.append(f"复核时买一：{review.get('current_best_bid','未取得')}")
