@@ -61,7 +61,7 @@ def binance_networks(symbol):
     data=cached('binance:networks',load)
     row=next((x for x in data if x.get('coin')==symbol),None)
     if not row:raise ValueError('币安未返回该资产网络')
-    return [{'name':x.get('network'),'ca':x.get('contractAddress'),'deposit':x.get('depositEnable'),
+    return [{'name':x.get('network'),'project_name':row.get('name'),'ca':x.get('contractAddress'),'deposit':x.get('depositEnable'),
              'withdraw':x.get('withdrawEnable'),'minimum':x.get('depositDust'),
              'confirmations':x.get('minConfirm'),'deposit_fee':None} for x in row.get('networkList',[])]
 
@@ -76,7 +76,7 @@ def okx_networks(symbol):
         return unwrap(fetch('https://www.okx.com'+path,{'OK-ACCESS-KEY':key,'OK-ACCESS-SIGN':sign,
                       'OK-ACCESS-TIMESTAMP':stamp,'OK-ACCESS-PASSPHRASE':phrase}),'0')
     data=cached('okx:networks:'+symbol,load)
-    return [{'name':str(x.get('chain','')).removeprefix(symbol+'-'),'ca':x.get('ctAddr'),
+    return [{'name':str(x.get('chain','')).removeprefix(symbol+'-'),'project_name':x.get('name'),'ca':x.get('ctAddr'),
              'deposit':x.get('canDep'),'withdraw':x.get('canWd'),'minimum':x.get('minDep'),
              'confirmations':x.get('minDepArrivalConfirm'),'deposit_fee':None} for x in data if x.get('ccy')==symbol]
 
@@ -94,7 +94,7 @@ def networks(venue,symbol):
     if venue=='Gate':
         d=cached('gate:networks:'+symbol,lambda:gate_review.fetch('/spot/currencies/'+symbol))
         if d.get('currency')!=symbol:raise ValueError('Gate资产不符')
-        return [{'name':n.get('name'),'ca':n.get('addr'),
+        return [{'name':n.get('name'),'project_name':d.get('name'),'ca':n.get('addr'),
                  'deposit':n.get('deposit_disabled') is False and d.get('deposit_disabled') is False,
                  'withdraw':n.get('withdraw_disabled') is False and d.get('withdraw_disabled') is False,
                  'minimum':None,'confirmations':None,'deposit_fee':None} for n in d.get('chains',[])]
@@ -124,14 +124,14 @@ def market(venue,symbol):
         if not p:raise ValueError('Bitget无合格USDT现货交易对')
         precision=int(p['quantityPrecision'])
         if not 0<=precision<=24:raise ValueError('Bitget数量精度未知')
-        return {'pair':p['symbol'],'enabled':p.get('status')=='online','step':format(Decimal(1).scaleb(-precision),'f'),
+        return {'pair':p['symbol'],'full_name':p.get('fullName'),'enabled':p.get('status')=='online','step':format(Decimal(1).scaleb(-precision),'f'),
                 'minimum':p.get('minOrderQty'),'notional':p.get('minOrderAmount')}
     if venue=='Gate':
         p=cached('gate:market:'+symbol,lambda:gate_review.fetch('/spot/currency_pairs/'+symbol+'_USDT'),300)
         if p.get('id')!=symbol+'_USDT' or p.get('base')!=symbol or p.get('quote')!='USDT':raise ValueError('Gate无对应USDT现货交易对')
         precision=p.get('amount_precision')
         if type(precision) is not int or not 0<=precision<=24:raise ValueError('Gate数量精度未知')
-        return {'pair':p['id'],'enabled':p.get('trade_status') in ('tradable','sellable'),
+        return {'pair':p['id'],'full_name':p.get('base_name'),'enabled':p.get('trade_status') in ('tradable','sellable'),
                 'step':str(Decimal(1).scaleb(-precision)),'minimum':p.get('min_base_amount'),'notional':p.get('min_quote_amount')}
     raise ValueError('该平台已停用')
 

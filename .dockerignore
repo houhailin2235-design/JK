@@ -42,3 +42,5 @@
 !stablecoins.py
 
 !cex_anomalies.py
+
+!data/project-names.json

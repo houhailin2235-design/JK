@@ -1,6 +1,7 @@
 """Read-only CEX surge/cross-venue alerts, with a Bitget public ticker stream."""
 import collections
 import concurrent.futures
+import functools
 from decimal import Decimal,localcontext
 import json
 import math
@@ -8,6 +9,7 @@ import queue
 import re
 import threading
 import time
+import unicodedata
 import cex_review
 from asset_filter import excluded
 
@@ -33,8 +35,10 @@ def cross_push_check(event,now):
     rows=identity.get('rows') or []
     expected={event.get('buy_venue'),event.get('sell_venue')}
     if len(expected)!=2 or None in expected:return False,'比较平台缺失'
-    if not rows or {r.get('venue') for r in rows}!=expected or not all(r.get('identity_verified') is True for r in rows):
-        return False,'参与比较的平台资产身份未全部确认'
+    complete=bool(rows) and {r.get('venue') for r in rows}==expected
+    confirmed=complete and all(r.get('identity_verified') is True for r in rows)
+    named=complete and identity.get('name_match') is True and identity.get('contract_conflict') is False
+    if not confirmed and not named:return False,'平台身份未全部确认，且名称缺失、不对应或CA冲突'
     until=review.get('book_valid_until')
     if isinstance(until,bool) or not isinstance(until,(int,float)) or not math.isfinite(until) or until<=now:
         return False,'最新盘口复核已过期或不可用'
@@ -44,7 +48,8 @@ def cross_push_check(event,now):
     for row in review.get('amounts',[]):
         try:
             net=Decimal(str(row.get('book_net_before_transfer_usdt')))
-            if row.get('full_depth') is True and net.is_finite() and net>0:return True,'身份一致且最新盘口金额复核通过；转账及到账条件待核实'
+            if row.get('full_depth') is True and net.is_finite() and net>0:
+                return True,('身份一致' if confirmed else '名称匹配候选，CA身份未确认')+'且最新盘口金额复核通过；转账及到账条件待核实'
         except Exception:pass
     return False,'未取得覆盖交易手续费预算的完整金额盘口'
 
@@ -110,15 +115,66 @@ def recent_trades(venue,symbol):
     data=cex_review.gate_review.fetch('/spot/trades?currency_pair='+symbol+'_USDT&limit=100')
     return [(float(f['create_time']),float(f['price']),float(f['amount'])) for f in data]
 
+def normalized_name(value):
+    if not isinstance(value,str) or len(value)>160:return ''
+    # Do not silently discard Chinese/other letters and compare just the remainder.
+    if any(unicodedata.category(c).startswith('L') and not c.isascii() for c in value):return ''
+    return re.sub('[^a-z0-9]','',value.lower())
+
+def abbreviated_name_matches(left,right,symbol=''):
+    a=normalized_name(left);b=normalized_name(right)
+    if min(len(a),len(b))<2:return False
+    if a==b==normalized_name(symbol):return False  # A ticker is not project-name evidence.
+    if re.findall(r'\d+',a)!=re.findall(r'\d+',b):return False
+    letters=iter(b)
+    return all(any(c==letter for c in letters) for letter in a)
+
+@functools.lru_cache(maxsize=1)
+def project_catalogue():
+    try:
+        path=cex_review.pathlib.Path(__file__).resolve().parent/'data'/'project-names.json'
+        data=json.loads(path.read_text(encoding='utf-8'))
+        return data['names']
+    except Exception:return {}
+
+def match_project_names(names,symbol):
+    normalized=[normalized_name(name) for name in names]
+    if len(normalized)<2 or any(len(n)<2 for n in normalized):return False,''
+    if len(set(normalized))==1:
+        return (True,names[0]) if normalized[0]!=normalized_name(symbol) else (False,'')
+    references={normalized_name(name):name for name in project_catalogue().get(symbol,[]) if normalized_name(name)}
+    exact=set(normalized)&references.keys()
+    # Two separately catalogued full project names must not be conflated as abbreviations.
+    if len(exact)>1:return False,''
+    candidates=[references[n] for n in (exact or references.keys())
+                if all(abbreviated_name_matches(name,references[n],symbol) for name in names)]
+    return (True,candidates[0]) if len(candidates)==1 else (False,'')
+
+def project_name(venue,symbol,networks):
+    names={n['project_name'].strip() for n in networks if isinstance(n.get('project_name'),str) and n['project_name'].strip()}
+    if len(names)==1:return names.pop()
+    if names:return ''
+    if venue in ('Gate','Bitget'):
+        try:return cex_review.market(venue,symbol).get('full_name') or ''
+        except Exception:pass
+    return ''
+
 def identity_review(venues,symbol):
     """Confirm only a shared, complete EVM CA on a recognized common network."""
     evidence={};rows=[]
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        jobs={v:pool.submit(cex_review.networks,v,symbol) for v in sorted(venues)}
+        def load(venue):
+            try:items=cex_review.networks(venue,symbol);failed=False
+            except Exception:items=[];failed=True
+            return items,project_name(venue,symbol,items),failed
+        jobs={v:pool.submit(load,v) for v in sorted(venues)}
         for venue,job in jobs.items():
             keys=set();reason='未找到可交叉核实的链和完整CA'
+            name=''
             try:
-                for n in job.result():
+                items,name,failed=job.result()
+                if failed:reason='网络资料不可用或未配置只读API，身份待核实'
+                for n in items:
                     ca=str(n.get('ca') or '')
                     if not re.fullmatch(r'0x[0-9a-fA-F]{40}',ca) or int(ca[2:],16)==0:continue
                     for chain,aliases in cex_review.ALIASES.items():
@@ -126,11 +182,17 @@ def identity_review(venues,symbol):
             except Exception:
                 reason='网络资料不可用或未配置只读API，身份待核实'
             evidence[venue]=keys
-            rows.append({'venue':venue,'identity_verified':False,'reason':reason})
+            rows.append({'venue':venue,'identity_verified':False,'project_name':name,'reason':reason})
     common=set.intersection(*evidence.values()) if len(evidence)>=2 else set()
     if common:
         for row in rows:row.update(identity_verified=True,reason='交易所返回的同链完整CA一致')
+    names=[row['project_name'] for row in rows]
+    name_match,reference_name=match_project_names(names,symbol)
+    chains=[{chain for chain,ca in keys} for keys in evidence.values()]
+    shared_chains=set.intersection(*chains) if len(chains)>=2 else set()
+    conflict=not common and any(not set.intersection(*[{ca for c,ca in keys if c==chain} for keys in evidence.values()]) for chain in shared_chains)
     return {'rows':rows,'all_confirmed':bool(common),'checked_at':time.time(),
+            'name_match':name_match,'name_reference':reference_name,'contract_conflict':conflict,
             'common_contracts':[{'chain':chain,'ca':ca} for chain,ca in sorted(common)]}
 
 

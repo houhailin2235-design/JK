@@ -1,11 +1,12 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('index.html','utf8');
-const label=vm.runInNewContext('('+html.match(/function identityLabel\(rows\)\{[\s\S]*?\n\}/)[0]+')');
+const label=vm.runInNewContext('('+html.match(/function identityLabel\(rows,meta=\{\}\)\{[\s\S]*?\n\}/)[0]+')');
 assert.match(label([]),/待核实/);
 assert.match(label([{venue:'Gate',identity:'verified'},{venue:'OKX',identity:'verified'}]),/全部已确认（本次比较 2\/2 平台）/);
 assert.match(label([{venue:'Gate',identity:'verified'},{venue:'OKX',identity:'candidate'}]),/部分已确认/);
 assert.match(label([{venue:'Gate',identity_verified:true},{venue:'Gate',identity_verified:false}]),/身份待核实/);
 assert.doesNotMatch(label([{venue:'Gate',identity_verified:'true'}]),/全部已确认/);
+assert.match(label([{venue:'Gate'},{venue:'Bitget'}],{name_match:true,contract_conflict:false}),/名称匹配候选（CA待核实）/);
 const notify=vm.runInNewContext('('+html.match(/function anomalyNotifyEligible\(a,now=[\s\S]*?\n\}/)[0]+')');
 const event={type:'cex_cross_spread',price:1,observed_at:100,cex_spread_percent:30,buy_venue:'Gate',sell_venue:'Bitget',cex_depth_review:{
   asset_identity:{rows:[{venue:'Gate',identity_verified:true},{venue:'Bitget',identity_verified:true}]},
@@ -14,6 +15,10 @@ assert.equal(notify(event,100),true);
 assert.equal(notify(event,116),false);
 assert.equal(notify({...event,cex_depth_review:{...event.cex_depth_review,asset_identity:{rows:[]}}},100),false);
 assert.equal(notify({...event,cex_depth_review:{...event.cex_depth_review,current_reference_spread_percent:24}},100),false);
+const candidate={...event,cex_depth_review:{...event.cex_depth_review,asset_identity:{name_match:true,contract_conflict:false,rows:[{venue:'Gate'},{venue:'Bitget'}]}}};
+assert.equal(notify(candidate,100),true);
+candidate.cex_depth_review.asset_identity.contract_conflict=true;
+assert.equal(notify(candidate,100),false);
 assert.equal(notify({type:'cex_surge',price:1,observed_at:100,rise_percent:25},100),true);
 for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);
 console.log('identity summary, partial confirmation and inline JS checks passed');

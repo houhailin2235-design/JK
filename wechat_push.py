@@ -152,9 +152,11 @@ def send_market(a):
         if identity:
             rows=identity.get('rows',[])
             confirmed=bool(rows) and all(r.get('identity_verified') is True for r in rows)
-            lines.append('资产身份：'+('全部已确认（本次比较平台）' if confirmed else '待核实 / 部分已确认'))
+            name_candidate=identity.get('name_match') is True and identity.get('contract_conflict') is False
+            if not surge and name_candidate and not confirmed:title=f"跨平台价差·名称匹配候选 {value:.2f}% · {a.get('token','')}"
+            lines.append('资产身份：'+('全部已确认（本次比较平台）' if confirmed else '名称匹配候选，CA未确认' if name_candidate else '待核实 / 部分已确认'))
             for row in rows:
-                lines.append(row['venue']+'：'+('已确认' if row.get('identity_verified') is True else '待核实')+'；'+row.get('reason',''))
+                lines.append(row['venue']+' · '+(row.get('project_name') or '项目全称未知')+'：'+('已确认' if row.get('identity_verified') is True else 'CA待核实')+'；'+row.get('reason',''))
         lines.append(f"复核时买一：{review.get('current_best_bid','未取得')}")
         if surge:
             lines.append('高价买盘仍接近异常价' if review.get('high_bid_still_present') else '高价买盘未确认或已回落，可能是瞬时插针')

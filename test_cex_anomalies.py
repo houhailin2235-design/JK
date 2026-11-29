@@ -79,15 +79,50 @@ class AnomalyChecks(unittest.TestCase):
                                 ({'name':'ETH','ca':'1'*6},False),
                                 ({'name':'ETH','ca':'0x'+'2'*40},False),
                                 ({'name':'unknown','ca':ca},False)):
-            with patch.object(c,'networks',side_effect=lambda v,s:[{'name':'ETH','ca':ca}] if v=='Gate' else [other]):
+            with patch.object(c,'networks',side_effect=lambda v,s:[{'name':'ETH','ca':ca}] if v=='Gate' else [other]),patch.object(c,'market',return_value={}):
                 result=a.identity_review({'Gate','Bitget'},'EDGE')
             self.assertEqual(result['all_confirmed'],confirmed)
             self.assertTrue(all(r['identity_verified']==confirmed for r in result['rows']))
     def test_identity_missing_credentials_never_confirms(self):
-        with patch.object(c,'networks',side_effect=ValueError('private error')):
+        with patch.object(c,'networks',side_effect=ValueError('private error')),patch.object(c,'market',return_value={}):
             result=a.identity_review({'Binance','Gate'},'ACE')
         self.assertFalse(result['all_confirmed']);self.assertEqual(len(result['rows']),2)
         self.assertNotIn('private error',str(result))
+    def test_abbreviation_uses_ordered_original_letters(self):
+        for left,right,matched in [('Fsnst','Fusionist',True),('ABMC','ABC',False),('ABC','CBA',False),('Fusionist M','Fusionist',False),('Token2','Token3',False)]:
+            self.assertEqual(a.abbreviated_name_matches(left,right),matched)
+        self.assertTrue(a.abbreviated_name_matches('Fusionist','FUSION-IST'))
+        self.assertTrue(a.abbreviated_name_matches('OP','Optimism'))
+        self.assertFalse(a.abbreviated_name_matches('EDGE','EDGE','EDGE'))
+        self.assertFalse(a.abbreviated_name_matches('项目A','其他项目A'))
+        with patch.object(a,'project_catalogue',return_value={'ACE':['Fusionist'],'EDGE':['Edge','edgeX']}):
+            self.assertEqual(a.match_project_names(['Fusionist','Fsnst'],'ACE'),(True,'Fusionist'))
+            self.assertFalse(a.match_project_names(['Fusionist','Fusionist M'],'ACE')[0])
+            self.assertFalse(a.match_project_names(['Edge','edgeX'],'EDGE')[0])
+            self.assertFalse(a.match_project_names(['ABC','ABMC'],'UNKNOWN')[0])
+    def test_name_candidate_does_not_confirm_ca_or_override_conflict(self):
+        def items(venue,symbol):
+            return [{'name':'ETH','ca':'0x'+('1' if venue=='Gate' else '2')*40,
+                     'project_name':'Fusionist' if venue=='Gate' else 'Fsnst'}]
+        with patch.object(c,'networks',side_effect=items):result=a.identity_review({'Gate','Bitget'},'ACE')
+        self.assertTrue(result['name_match']);self.assertTrue(result['contract_conflict'])
+        self.assertFalse(result['all_confirmed'])
+        self.assertTrue(all(not row['identity_verified'] for row in result['rows']))
+        with patch.object(c,'networks',return_value=[]),patch.object(c,'market',return_value={'full_name':'Fusionist'}):
+            result=a.identity_review({'Gate','Bitget'},'ACE')
+        self.assertTrue(result['name_match']);self.assertFalse(result['contract_conflict'])
+        self.assertFalse(result['all_confirmed'])
+    def test_name_matched_candidate_push_is_distinct_and_bounded_by_depth(self):
+        identity={'name_match':True,'contract_conflict':False,'rows':[{'venue':v,'identity_verified':False,'project_name':n}
+                  for v,n in [('Gate','Fusionist'),('Bitget','Fsnst')]]}
+        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':30,'buy_venue':'Gate','sell_venue':'Bitget',
+               'token':'ACE','cex_depth_review':{'asset_identity':identity,'book_valid_until':self.now+15,
+                'current_reference_spread_percent':30,'amounts':[{'input_usdt':50,'full_depth':True,'book_net_before_transfer_usdt':'4'}]}}
+        self.assertTrue(push.qualifies(event))
+        with patch.object(push,'send') as send:push.send_market(event)
+        self.assertIn('名称匹配候选',send.call_args.args[0]);self.assertIn('CA未确认',send.call_args.args[1])
+        identity['contract_conflict']=True
+        self.assertFalse(push.qualifies(event))
     def test_cross_push_requires_identity_live_gap_and_full_amount(self):
         event={**self.row,'type':'cex_cross_spread','cex_spread_percent':30,
                'buy_venue':'Gate','sell_venue':'Bitget','cex_depth_review':{
