@@ -145,6 +145,13 @@ def send_market(a):
             lines.extend([f"买入参考：{a.get('buy_venue')} 卖一 {a.get('buy_ask')}",
                           f"卖出参考：{a.get('sell_venue')} 买一 {a.get('sell_bid')}"])
         review=a.get('cex_depth_review',{})
+        identity=review.get('asset_identity')
+        if identity:
+            rows=identity.get('rows',[])
+            confirmed=bool(rows) and all(r.get('identity_verified') is True for r in rows)
+            lines.append('资产身份：'+('全部已确认（本次比较平台）' if confirmed else '待核实 / 部分已确认'))
+            for row in rows:
+                lines.append(row['venue']+'：'+('已确认' if row.get('identity_verified') is True else '待核实')+'；'+row.get('reason',''))
         lines.append(f"复核时买一：{review.get('current_best_bid','未取得')}")
         if surge:
             lines.append('高价买盘仍接近异常价' if review.get('high_bid_still_present') else '高价买盘未确认或已回落，可能是瞬时插针')

@@ -87,12 +87,37 @@ def recent_trades(venue,symbol):
     data=cex_review.gate_review.fetch('/spot/trades?currency_pair='+symbol+'_USDT&limit=100')
     return [(float(f['create_time']),float(f['price']),float(f['amount'])) for f in data]
 
+def identity_review(venues,symbol):
+    """Confirm only a shared, complete EVM CA on a recognized common network."""
+    evidence={};rows=[]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        jobs={v:pool.submit(cex_review.networks,v,symbol) for v in sorted(venues)}
+        for venue,job in jobs.items():
+            keys=set();reason='未找到可交叉核实的链和完整CA'
+            try:
+                for n in job.result():
+                    ca=str(n.get('ca') or '')
+                    if not re.fullmatch(r'0x[0-9a-fA-F]{40}',ca) or int(ca[2:],16)==0:continue
+                    for chain,aliases in cex_review.ALIASES.items():
+                        if str(n.get('name') or '').upper() in aliases:keys.add((chain,ca.lower()))
+            except Exception:
+                reason='网络资料不可用或未配置只读API，身份待核实'
+            evidence[venue]=keys
+            rows.append({'venue':venue,'identity_verified':False,'reason':reason})
+    common=set.intersection(*evidence.values()) if len(evidence)>=2 else set()
+    if common:
+        for row in rows:row.update(identity_verified=True,reason='交易所返回的同链完整CA一致')
+    return {'rows':rows,'all_confirmed':bool(common),'checked_at':time.time(),
+            'common_contracts':[{'chain':chain,'ca':ca} for chain,ca in sorted(common)]}
+
+
 def depth_review(event):
     venue=event.get('sell_venue') or event['venue'];symbol=event['symbol']
     result={'checked_at':time.time(),'executable':False,'sell_venue':venue,'amounts':[]}
     books={}
     wanted={venue}
     if event['type']=='cex_cross_spread':wanted.add(event['buy_venue'])
+    if event['type']=='cex_cross_spread':result['asset_identity']=identity_review(wanted,symbol)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         futures={pool.submit(cex_review.book,v,symbol):v for v in wanted}
         for f,v in futures.items():

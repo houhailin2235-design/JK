@@ -63,15 +63,31 @@ class AnomalyChecks(unittest.TestCase):
         event={**self.row,'type':'cex_cross_spread','buy_venue':'Binance','sell_venue':'Bitget'}
         def books(venue,symbol):
             return {'bids':[['0.9','1000']],'asks':[['1','1000']],'valid_until':self.now+15}
-        with patch.object(c,'book',side_effect=books):
+        with patch.object(c,'book',side_effect=books),patch.object(a,'identity_review',return_value={'rows':[],'all_confirmed':False}):
             review=a.depth_review(event)
         self.assertLess(review['current_reference_spread_percent'],25)
         self.assertFalse(review['executable'])
         self.assertEqual(len(review['amounts']),2)
         self.assertTrue(all(Decimal(x['book_net_before_transfer_usdt'])<0 for x in review['amounts']))
-        with patch.object(c,'book',return_value={'bids':[['2','1']],'asks':[['1','1']],'valid_until':self.now+15}):
+        with patch.object(c,'book',return_value={'bids':[['2','1']],'asks':[['1','1']],'valid_until':self.now+15}),patch.object(a,'identity_review',return_value={'rows':[],'all_confirmed':False}):
             review=a.depth_review(event)
         self.assertTrue(all(x['book_net_before_transfer_usdt'] is None for x in review['amounts']))
+    def test_identity_requires_same_chain_and_complete_ca(self):
+        ca='0x'+'1'*40
+        for other,confirmed in (({'name':'ERC20','ca':ca.upper().replace('0X','0x')},True),
+                                ({'name':'BSC','ca':ca},False),
+                                ({'name':'ETH','ca':'1'*6},False),
+                                ({'name':'ETH','ca':'0x'+'2'*40},False),
+                                ({'name':'unknown','ca':ca},False)):
+            with patch.object(c,'networks',side_effect=lambda v,s:[{'name':'ETH','ca':ca}] if v=='Gate' else [other]):
+                result=a.identity_review({'Gate','Bitget'},'EDGE')
+            self.assertEqual(result['all_confirmed'],confirmed)
+            self.assertTrue(all(r['identity_verified']==confirmed for r in result['rows']))
+    def test_identity_missing_credentials_never_confirms(self):
+        with patch.object(c,'networks',side_effect=ValueError('private error')):
+            result=a.identity_review({'Binance','Gate'},'ACE')
+        self.assertFalse(result['all_confirmed']);self.assertEqual(len(result['rows']),2)
+        self.assertNotIn('private error',str(result))
     def test_surge_recent_trades_filters_time(self):
         event={**self.row,'type':'cex_surge'}
         fills={'code':'00000','data':[{'ts':str(self.now*1000),'price':'1','size':'5'},

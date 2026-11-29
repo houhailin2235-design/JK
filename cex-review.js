@@ -25,6 +25,10 @@ function drawCrossResult(r,host){
   const p=document.createElement('p');
   p.textContent=r.chain+' / '+r.symbol+' · '+r.amount+' '+((r.buy||{}).stable_symbol||'稳定币')+' · '+new Date(r.observed_at*1000).toLocaleTimeString();
   host.append(p);
+  const identity=document.createElement('p');
+  identity.textContent=identityLabel(r.rows);
+  identity.style.cssText='font-weight:600;white-space:normal';
+  host.append(identity);
   const buy=r.buy||{},note=document.createElement('p');
   note.textContent=buy.error?'买入报价：'+buy.error:
     '买入：'+buy.venue+' · 报价数量 '+buy.quantity+' · 缓冲后数量 '+buy.min_quantity+
