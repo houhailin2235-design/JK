@@ -14,6 +14,7 @@ import wechat_push
 import dex_quotes
 import cex_review
 import cex_anomalies
+import futures_market
 from cex_market import run as cex_run
 
 
@@ -32,8 +33,10 @@ def handler_for(password):
             if self.path=='/healthz':
                 apps=flap_apps.status()
                 eqn=equation_news.status()
-                self.push_response({'ok':True,'features':['flap_apps_v1','gate_review_v1','asset_batch_v1','push_liquidity_v2','equation_alpha_v1','equation_alpha_only_v1','cex_crash_independent_v1','multi_cex_review_v1','bitget_anomalies_v1','kucoin_removed_v1','asset_identity_labels_v1','cross_push_verified_v1','project_name_candidates_v1','cross_spread_50_v1','missing_identity_candidates_v1','cex_funding_status_v1','strict_project_conflicts_v1','closed_funding_block_v1'],'flap_apps_ready':apps['updated'] is not None and not apps['error'],'equation_alpha_ready':eqn['updated'] is not None and not eqn['error'],'bitget_stream_connected':cex_anomalies.status()['connected'],'bitget_stream_subscribed':cex_anomalies.status()['subscribed']});return
+                self.push_response({'ok':True,'binance_futures':futures_market.status(),'features':['flap_apps_v1','gate_review_v1','asset_batch_v1','push_liquidity_v2','equation_alpha_v1','equation_alpha_only_v1','cex_crash_independent_v1','multi_cex_review_v1','bitget_anomalies_v1','kucoin_removed_v1','asset_identity_labels_v1','cross_push_verified_v1','project_name_candidates_v1','cross_spread_50_v1','missing_identity_candidates_v1','cex_funding_status_v1','strict_project_conflicts_v1','closed_funding_block_v1','binance_futures_v1'],'flap_apps_ready':apps['updated'] is not None and not apps['error'],'equation_alpha_ready':eqn['updated'] is not None and not eqn['error'],'bitget_stream_connected':cex_anomalies.status()['connected'],'bitget_stream_subscribed':cex_anomalies.status()['subscribed']});return
             if not self.authenticated():return
+            if self.path=='/api/futures/status':
+                self.push_response(futures_market.status());return
             if self.path=='/':
                 page=(monitor.ROOT/'index.html').read_text(encoding='utf-8')
                 page=page.replace('<h1>','<style>#news-key,#news-save,#news-enabled,#news-mode,#push-token,#push-save,#push-enabled{display:none!important}</style><p>云端看板；密钥与推送开关请在平台 Runtime variables 设置。登录用户名：admin。</p><h1>',1)
@@ -86,7 +89,7 @@ def main():
     if len(password)<16:raise SystemExit('Set DASHBOARD_PASSWORD with at least 16 characters before deploying')
     config=json.loads((monitor.ROOT/'config.json').read_text(encoding='utf-8'))
     server=ThreadingHTTPServer(('0.0.0.0',int(os.environ.get('PORT','8080'))),handler_for(password))
-    for target,args in [(dex_quotes.run,(monitor.quote_inputs,)),(cex_review.run,(monitor.quote_inputs,)),(wechat_push.worker,()),(blockbeats.run,(wechat_push.enqueue,)),(equation_news.run,(wechat_push.enqueue,)),(flap_apps.run,(wechat_push.enqueue,)),
+    for target,args in [(futures_market.run,(monitor.publish,)),(dex_quotes.run,(monitor.quote_inputs,)),(cex_review.run,(monitor.quote_inputs,)),(wechat_push.worker,()),(blockbeats.run,(wechat_push.enqueue,)),(equation_news.run,(wechat_push.enqueue,)),(flap_apps.run,(wechat_push.enqueue,)),
                         (cex_run,(monitor.get,monitor.publish,monitor.Detector,config,monitor.STATE,monitor.LOCK)),
                         (monitor.worker,(config,))]:
         threading.Thread(target=target,args=args,daemon=True).start()

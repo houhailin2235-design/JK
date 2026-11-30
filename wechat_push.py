@@ -34,6 +34,9 @@ def qualifies(a):
     if a.get("type")=="newsflash":return bool(a.get("news_id"))
     if a.get('venue')=='KuCoin' or a.get('chain')=='KuCoin' or a.get('buy_venue')=='KuCoin' or a.get('sell_venue')=='KuCoin':return False
     if excluded(a):return False
+    if a.get('type') in ('futures_surge','futures_crash'):
+        from futures_market import qualifies as futures_qualifies
+        return futures_qualifies(a,time.time())
     if a.get('type') in ('indicative_spread','extreme_spread'):
         from cex_anomalies import known_dex_project_conflict
         if a.get('known_project_conflict') is True or known_dex_project_conflict(a):return False
@@ -100,6 +103,7 @@ def enqueue(alert):
     if not qualifies(alert) or not settings().get('enabled'):return
     key=('news:'+alert['news_id']) if alert.get('type')=='newsflash' else alert.get('chain','')+':'+(alert.get('contract') or alert.get('pair') or alert.get('token',''))
     if alert.get('type')=='arb_candidate':key='arb:'+key
+    if alert.get('type') in ('futures_surge','futures_crash'):key=alert['type']+':'+key
     if alert.get('type') in ('cex_surge','cex_cross_spread'):key=alert['type']+':'+key+':'+alert.get('buy_venue','')+':'+alert.get('sell_venue','')
     if time.time()-LAST.get(key,0)<600:return
     try:JOBS.put_nowait(dict(alert));LAST[key]=time.time()
@@ -185,6 +189,13 @@ def send_market(a):
         lines.extend(review.get('errors',[]))
         lines.append('仅行情异常：同代码不等于同资产，充提、手续费、转账及到账风险未完整验证，不代表可套利。')
         content='\\n'.join(lines)
+    if a.get('type') in ('futures_surge','futures_crash'):
+        rise=a['type']=='futures_surge';value=a.get('rise_percent') if rise else a.get('drop_percent')
+        title=f"币安合约{'暴涨' if rise else '暴跌'} {value:.2f}% · {a.get('token','')}"
+        content='\n'.join([f"市场：币安USDT永续合约 · {a.get('pair')}",
+            f"窗口：{a.get('window_seconds')}秒（实际采样间隔{a.get('actual_window_seconds')}秒）",
+            f"成交参考价：{a.get('old_price')} → {a.get('price')} USDT",
+            '涨跌指合约价格变化，不是杠杆收益；非标记价格，未核实可成交盘口，不代表现货套利。'])
     errors=[]
     for i,channel in enumerate(channels_for(a)):
         if i:time.sleep(REQUEST_INTERVAL)
