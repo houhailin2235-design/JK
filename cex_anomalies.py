@@ -64,6 +64,9 @@ def cross_push_check(event,now):
     if (known_project_conflict(symbol,expected) or identity.get('known_project_conflict') is True
             or identity.get('name_conflict') is True or identity.get('contract_conflict') is True):
         return False,'已知项目不同或CA冲突，禁止价差推送；资料缺失不能覆盖冲突'
+    funding=funding_review(identity,event['buy_venue'],event['sell_venue'])
+    if funding['status']=='blocked' or (review.get('funding_review') or {}).get('status')=='blocked':
+        return False,'买入平台提现或卖出平台充值已确认关闭，禁止价差推送'
     complete=bool(rows) and {r.get('venue') for r in rows}==expected
     confirmed=complete and all(r.get('identity_verified') is True for r in rows)
     named=complete and identity.get('name_match') is True and identity.get('contract_conflict') is False
@@ -222,9 +225,11 @@ def funding_review(identity,buy_venue,sell_venue):
             status='blocked' if outbound['withdraw'] is False or inbound['deposit'] is False else 'delayed' if outbound.get('withdraw_delayed') is True else 'open' if outbound['withdraw'] is True and inbound['deposit'] is True else 'unknown'
             routes.append({'chain':outbound['chain'],'ca':outbound['ca'],'withdraw':outbound['withdraw'],
                            'deposit':inbound['deposit'],'status':status})
-    state='open' if any(r['status']=='open' for r in routes) else 'blocked' if routes and all(r['status']=='blocked' for r in routes) else 'unknown'
+    outbound_closed=bool(buy) and all(n.get('withdraw') is False for n in buy)
+    inbound_closed=bool(sell) and all(n.get('deposit') is False for n in sell)
+    state='open' if any(r['status']=='open' for r in routes) else 'blocked' if outbound_closed or inbound_closed or (routes and all(r['status']=='blocked' for r in routes)) else 'unknown'
     words={'open':'至少一条同链同CA通道的提现和充值均显示开放',
-           'blocked':'已匹配的同链同CA通道均有充值或提现关闭',
+           'blocked':'买入平台全部已列出网络提现关闭、卖出平台全部已列出网络充值关闭，或已匹配通道均关闭',
            'unknown':'未确认可用的同链同CA充提通道（未知或延迟）'}
     return {'buy_venue':buy_venue,'sell_venue':sell_venue,'status':state,'routes':routes,
             'checked_at':identity.get('checked_at'),'summary':buy_venue+'提现 → '+sell_venue+'充值：'+words[state],

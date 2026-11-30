@@ -195,6 +195,24 @@ class AnomalyChecks(unittest.TestCase):
         self.assertIn('延迟',networks[0]['summary'])
         identity={'rows':[{'venue':v,'funding_networks':networks} for v in ('Gate','Bitget')]}
         self.assertEqual(a.funding_review(identity,'Gate','Bitget')['status'],'unknown')
+    def test_closed_required_funding_blocks_push_even_when_identity_missing(self):
+        rows=[{'venue':v,'identity_verified':False,'funding_networks':[]} for v in ('Binance','Bitget')]
+        event={**self.row,'type':'cex_cross_spread','cex_spread_percent':60,'buy_venue':'Binance','sell_venue':'Bitget',
+               'cex_depth_review':{'asset_identity':{'rows':rows,'details_missing':True,'name_conflict':False,'contract_conflict':False},
+                                  'book_valid_until':self.now+15,'current_reference_spread_percent':60,
+                                  'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'4'}]}}
+        self.assertTrue(push.qualifies(event))
+        # No full CA is available; the known closed necessary leg must still block.
+        rows[1]['funding_networks']=[{'network':'BSC','deposit':False,'withdraw':True}]
+        self.assertFalse(push.qualifies(event))
+        with patch.object(push,'send') as send:push.send_market(event)
+        send.assert_not_called()
+        rows[1]['funding_networks'][0]['deposit']=None
+        self.assertTrue(push.qualifies(event))
+        rows[0]['funding_networks']=[{'network':'ETH','withdraw':False,'deposit':True}]
+        self.assertFalse(push.qualifies(event))
+        rows[0]['funding_networks'].append({'network':'BSC','withdraw':None})
+        self.assertTrue(push.qualifies(event))
     def test_cross_push_requires_identity_live_gap_and_full_amount(self):
         event={**self.row,'type':'cex_cross_spread','cex_spread_percent':60,
                'buy_venue':'Gate','sell_venue':'Bitget','cex_depth_review':{
