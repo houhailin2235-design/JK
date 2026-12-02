@@ -41,8 +41,8 @@ class AnomalyChecks(unittest.TestCase):
         result=a.cross_signal(self.row,[peer],self.now)
         self.assertEqual(result['buy_venue'],'Bitget');self.assertEqual(result['sell_venue'],'Gate')
         self.assertEqual(result['cex_spread_percent'],60)
-        self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.4999,'ask':1.51}],self.now))
-        self.assertEqual(a.cross_signal(self.row,[{**peer,'bid':1.5,'ask':1.51}],self.now)['cex_spread_percent'],50)
+        self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.1999,'ask':1.21}],self.now))
+        self.assertEqual(a.cross_signal(self.row,[{**peer,'bid':1.2001,'ask':1.21}],self.now)['cex_spread_percent'],20.01)
         self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.01,'ask':1.02}],self.now))
     def test_stale_quote_or_wrong_quote_and_inverted_rejected(self):
         peer={**self.row,'venue':'Gate','bid':1.6,'ask':1.61}
@@ -136,7 +136,7 @@ class AnomalyChecks(unittest.TestCase):
         self.assertIn('身份待核实候选',send.call_args.args[0]);self.assertIn('未确认同一资产',send.call_args.args[1])
         for field in ('name_conflict','contract_conflict'):
             identity[field]=True;self.assertFalse(push.qualifies(event));identity[field]=False
-        event['cex_depth_review']['current_reference_spread_percent']=49.99
+        event['cex_depth_review']['current_reference_spread_percent']=19.99
         self.assertFalse(push.qualifies(event))
     def test_missing_data_and_known_name_conflict_are_separate(self):
         with patch.object(c,'networks',side_effect=ValueError('missing')),patch.object(c,'market',return_value={}):
@@ -221,7 +221,7 @@ class AnomalyChecks(unittest.TestCase):
                    'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'4'}]}}
         self.assertTrue(a.cross_push_check(event,self.now)[0]);self.assertTrue(push.qualifies(event))
         for change in ({'asset_identity':{'rows':[{'venue':'Gate','identity_verified':True}]}},
-                       {'book_valid_until':self.now-1},{'current_reference_spread_percent':49.99},
+                       {'book_valid_until':self.now-1},{'current_reference_spread_percent':19.99},
                        {'amounts':[{'full_depth':False,'book_net_before_transfer_usdt':'700'}]},
                        {'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'NaN'}]},
                        {'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'-1'}]}):

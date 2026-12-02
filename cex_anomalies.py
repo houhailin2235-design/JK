@@ -42,19 +42,19 @@ def known_dex_project_conflict(alert):
 
 def status():
     with LOCK:return {**STATE,'reviews':list(STATE['reviews']),'surge_windows':[5,30,60],
-                       'threshold_percent':25,'cross_spread_threshold_percent':50,'execution_enabled':False}
+                       'threshold_percent':25,'cross_spread_threshold_percent':20,'execution_enabled':False}
 
 def qualifies(a,now):
     kind=a.get('type')
     value=a.get('rise_percent') if kind=='cex_surge' else a.get('cex_spread_percent') if kind=='cex_cross_spread' else None
     price=a.get('price');observed=a.get('observed_at')
     if a.get('stale') or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in (value,price,observed)):return False
-    threshold=50 if kind=='cex_cross_spread' else 25
+    threshold=20 if kind=='cex_cross_spread' else 25
     return value>=threshold and price>0 and -5<=now-observed<=90
 
 def cross_push_check(event,now):
     """A filtered market candidate, never an assertion of executable arbitrage."""
-    if not qualifies(event,now):return False,'异常报价过期或跨平台价差未达50%'
+    if not qualifies(event,now):return False,'异常报价过期或跨平台价差未达20%'
     review=event.get('cex_depth_review') or {}
     identity=review.get('asset_identity') or {}
     rows=identity.get('rows') or []
@@ -76,8 +76,8 @@ def cross_push_check(event,now):
     if isinstance(until,bool) or not isinstance(until,(int,float)) or not math.isfinite(until) or until<=now:
         return False,'最新盘口复核已过期或不可用'
     gap=review.get('current_reference_spread_percent')
-    if isinstance(gap,bool) or not isinstance(gap,(int,float)) or not math.isfinite(gap) or gap<50:
-        return False,'最新盘口价差未达50%'
+    if isinstance(gap,bool) or not isinstance(gap,(int,float)) or not math.isfinite(gap) or gap<20:
+        return False,'最新盘口价差未达20%'
     for row in review.get('amounts',[]):
         try:
             net=Decimal(str(row.get('book_net_before_transfer_usdt')))
@@ -117,7 +117,7 @@ def cross_signal(row,peers,now):
              and not known_project_conflict(row['symbol'],(buy['venue'],sell['venue']))]
     if not options:return None
     gap,buy,sell=max(options,key=lambda x:x[0])
-    if gap<50:return None
+    if gap<20:return None
     return {**row,'type':'cex_cross_spread','chain':'CEX','token':row['symbol'],'price':sell['bid'],
             'observed_at':now,'cex_spread_percent':round(gap,2),'buy_venue':buy['venue'],'sell_venue':sell['venue'],
             'buy_pair':buy['pair'],'sell_pair':sell['pair'],'buy_ask':buy['ask'],'sell_bid':sell['bid'],
