@@ -13,6 +13,7 @@ import gate_review
 import wechat_push
 import dex_quotes
 import cex_review
+import mintgo_alerts
 import cex_anomalies
 import futures_market
 from cex_market import run as cex_run
@@ -30,6 +31,8 @@ def handler_for(password):
             return False
 
         def do_GET(self):
+            if self.path=='/mintgo/healthz':
+                self.push_response({'service':'xlin','mintgoNotifications':'v1','readOnlyWallets':True});return
             if self.path=='/healthz':
                 apps=flap_apps.status()
                 eqn=equation_news.status()
@@ -58,6 +61,15 @@ el('clawbot-test').onclick=()=>pushAction('/api/push/test',{channel:'clawbot'});
 
         def do_POST(self):
             if not self.authenticated():return
+            if self.path=='/api/mintgo/notify':
+                try:
+                    size=int(self.headers.get('Content-Length','0'))
+                    if not 0<size<=16384 or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('Invalid notification body')
+                    result=mintgo_alerts.accept(json.loads(self.rfile.read(size)))
+                    self.push_response(result,200 if result.get('accepted') else 503)
+                except (ValueError,TypeError):self.push_response({'error':'invalid_notification'},400)
+                except Exception:self.push_response({'error':'notification_unavailable'},503)
+                return
             # Only the explicit test action is writable; configuration stays platform-only.
             expected_origin='https://'+self.headers.get('Host','')
             if (self.path not in ('/api/push/test','/api/arb/quote','/api/gate/review','/api/cex-review') or self.headers.get('Origin')!=expected_origin

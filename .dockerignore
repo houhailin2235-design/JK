@@ -1,4 +1,5 @@
 **
+!mintgo_alerts.py
 !Dockerfile
 !monitor.py
 !cex_market.py
