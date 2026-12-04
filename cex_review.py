@@ -91,6 +91,9 @@ def okx_networks(symbol):
              'confirmations':x.get('minDepArrivalConfirm'),'deposit_fee':None} for x in data if x.get('ccy')==symbol]
 
 def networks(venue,symbol):
+    if venue=='Binance Alpha':
+        import alpha_market
+        return alpha_market.networks(symbol)
     if venue not in VENUES:raise ValueError('该平台已停用')
     if venue=='Binance':return binance_networks(symbol)
     if venue=='OKX':return okx_networks(symbol)
@@ -147,6 +150,9 @@ def market(venue,symbol):
     raise ValueError('该平台已停用')
 
 def book(venue,symbol):
+    if venue=='Binance Alpha':
+        import alpha_market
+        return alpha_market.book(symbol)
     if venue not in VENUES:raise ValueError('该平台已停用')
     start=time.time()
     if venue=='Binance':

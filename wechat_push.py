@@ -157,6 +157,8 @@ def send_market(a):
         else:
             lines.extend([f"买入参考：{a.get('buy_venue')} 卖一 {a.get('buy_ask')}",
                           f"卖出参考：{a.get('sell_venue')} 买一 {a.get('sell_bid')}"])
+        if 'Binance Alpha' in (a.get('buy_venue'),a.get('sell_venue')):
+            lines.extend(['Alpha与普通现货分区比较；非已确认套利。',f"Alpha链：{a.get('alpha_chain','查看下方同链CA')} / CA：{a.get('contract','查看下方同链CA')}",'Alpha转出/充值及跨链兑换需要单独确认；盘口利润预算未包含这些成本。'])
         review=a.get('cex_depth_review',{})
         identity=review.get('asset_identity')
         if identity:

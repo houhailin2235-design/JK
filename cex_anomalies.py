@@ -71,6 +71,7 @@ def cross_push_check(event,now):
     confirmed=complete and all(r.get('identity_verified') is True for r in rows)
     named=complete and identity.get('name_match') is True and identity.get('contract_conflict') is False
     missing=complete and identity.get('details_missing') is True and identity.get('name_conflict') is False and identity.get('contract_conflict') is False
+    if 'Binance Alpha' in expected and not confirmed:return False,'Alpha跨平台比较尚未确认同链完整CA；不以同名代替资产身份'
     if not confirmed and not named and not missing:return False,'平台项目名称不对应、CA冲突或缺少有效核验记录'
     until=review.get('book_valid_until')
     if isinstance(until,bool) or not isinstance(until,(int,float)) or not math.isfinite(until) or until<=now:
@@ -113,7 +114,7 @@ def cross_signal(row,peers,now):
              and all(isinstance(p.get(k),(int,float)) and math.isfinite(p[k]) and p[k]>0 for k in ('bid','ask'))
              and p['bid']<=p['ask']]
     options=[(100*(sell['bid']/buy['ask']-1),buy,sell) for buy in markets for sell in markets
-             if buy['venue']!=sell['venue'] and abs(buy['observed_at']-sell['observed_at'])<=10
+             if buy['venue']!=sell['venue'] and (row['venue']!='Binance Alpha' or 'Binance Alpha' in (buy['venue'],sell['venue'])) and abs(buy['observed_at']-sell['observed_at'])<=10
              and not known_project_conflict(row['symbol'],(buy['venue'],sell['venue']))]
     if not options:return None
     gap,buy,sell=max(options,key=lambda x:x[0])

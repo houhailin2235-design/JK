@@ -37,3 +37,8 @@ assert.equal(notify({type:'cex_surge',price:1,observed_at:100,rise_percent:25},1
 for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);
 console.log('identity summary, partial confirmation and inline JS checks passed');
 
+
+const alphaEvent={...event,buy_venue:'Binance Alpha',cex_depth_review:{...event.cex_depth_review,asset_identity:{rows:[{venue:'Binance Alpha',identity_verified:true},{venue:'Bitget',identity_verified:true}]}}};
+assert.equal(notify(alphaEvent,100),true);
+alphaEvent.cex_depth_review.asset_identity.rows[0].identity_verified=false;
+assert.equal(notify(alphaEvent,100),false);

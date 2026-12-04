@@ -75,6 +75,8 @@ def run(get,publish,Detector,config,state,lock):
     stable_detector=Detector(detector_config(config))
     import cex_anomalies
     anomaly_engine=cex_anomalies.start(publish,state,lock)
+    import alpha_market,threading
+    threading.Thread(target=alpha_market.run,args=(publish,state,lock),daemon=True).start()
     next_classification=0
     while True:
         start=time.monotonic();rows=[];errors=[];counts={}
