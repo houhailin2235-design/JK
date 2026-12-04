@@ -72,6 +72,8 @@ def cross_push_check(event,now):
     named=complete and identity.get('name_match') is True and identity.get('contract_conflict') is False
     missing=complete and identity.get('details_missing') is True and identity.get('name_conflict') is False and identity.get('contract_conflict') is False
     if 'Binance Alpha' in expected and not confirmed:return False,'Alpha跨平台比较尚未确认同链完整CA；不以同名代替资产身份'
+    if 'Binance Alpha' in expected and not any(n.get('chain')==event.get('alpha_chain') and n.get('ca')==event.get('contract') for n in identity.get('common_contracts',[])):
+        return False,'Alpha目录链CA与本次信号不一致，等待重新采样'
     if not confirmed and not named and not missing:return False,'平台项目名称不对应、CA冲突或缺少有效核验记录'
     until=review.get('book_valid_until')
     if isinstance(until,bool) or not isinstance(until,(int,float)) or not math.isfinite(until) or until<=now:
@@ -359,7 +361,7 @@ class Engine:
         if not isinstance(row.get('price'),(float,int)) or not math.isfinite(row['price']) or row['price']<=0:return
         if not -5<=now-row.get('observed_at',0)<=45:return
         with self.guard:
-            events=self.rises.observe(row,row['observed_at'])
+            events=[] if row['venue']=='Binance Alpha' else self.rises.observe(row,row['observed_at'])
             cross=cross_signal(row,self.peers(row['symbol']),now)
             if cross:
                 key=(cross['symbol'],cross['buy_venue'],cross['sell_venue'])

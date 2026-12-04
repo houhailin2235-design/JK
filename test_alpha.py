@@ -37,7 +37,7 @@ class AlphaTests(unittest.TestCase):
             with self.assertRaises(ValueError):load({**d,**change})
     def test_evaa_150_percent_both_directions_and_closed_outbound(self):
         row={'venue':a.VENUE,'symbol':'EVAA','pair':'ALPHA_409USDT','quote_symbol':'USDT',
-             'bid':5,'ask':5.01,'price':5,'volume_h24':10000,'observed_at':self.now}
+             'bid':5,'ask':5.01,'price':5,'volume_h24':10000,'observed_at':self.now,'contract':self.ca,'alpha_chain':'bsc'}
         peer={**row,'venue':'Gate','pair':'EVAA_USDT','bid':1.99,'ask':2,'price':2}
         event=c.cross_signal(row,[peer],self.now)
         self.assertEqual(event['buy_venue'],'Gate');self.assertEqual(event['sell_venue'],a.VENUE)
@@ -49,6 +49,7 @@ class AlphaTests(unittest.TestCase):
         event['cex_depth_review']={'asset_identity':identity,'book_valid_until':self.now+10,
             'current_reference_spread_percent':150,'amounts':[{'full_depth':True,'book_net_before_transfer_usdt':'70'}]}
         self.assertTrue(c.cross_push_check(event,self.now)[0]);self.assertTrue(push.qualifies(event))
+        self.assertFalse(c.cross_push_check({**event,'contract':'0x'+'9'*40},self.now)[0])
         reverse={**event,'buy_venue':a.VENUE,'sell_venue':'Gate'}
         self.assertFalse(c.cross_push_check(reverse,self.now)[0])
         a.TOKENS['EVAA']['canTransfer']=True
