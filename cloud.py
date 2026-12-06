@@ -33,7 +33,7 @@ def handler_for(password):
 
         def do_GET(self):
             if self.path=='/mintgo/healthz':
-                self.push_response({'service':'xlin','mintgoNotifications':'v1','readOnlyWallets':True});return
+                self.push_response({'service':'xlin','mintgoNotifications':'v2_follow','followWalletNotifications':True,'readOnlyWallets':True});return
             if self.path=='/healthz':
                 apps=flap_apps.status()
                 eqn=equation_news.status()
