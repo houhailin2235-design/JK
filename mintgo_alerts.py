@@ -6,6 +6,7 @@ LOCK=threading.Lock()
 STATE=STATE_ROOT/'mintgo-notifications.json'
 CHAINS={'ethereum','base','elysium','robinhood'}
 FOLLOW_REASONS={
+    'configuration_test':'16钱包跟随提醒接口测试。实际自动运行状态以本地窗口为准。',
     'unsupported_contract_needs_review':'合约或 Mint 入口尚未通过审核；可能存在收费、持币、白名单或签名条件，不能安全自动执行',
     'paid_mint':'当前 Mint 需要支付费用',
     'free_price_unverified':'无法确认当前 Mint 免费',
@@ -38,7 +39,7 @@ def accept(body):
         reason=body.get('reason');wallet=body.get('wallet','');source=body.get('sourceWallet','');tx=body.get('sourceTransactionHash','')
         if reason not in FOLLOW_REASONS or (wallet and not re.fullmatch(r'0x[0-9a-fA-F]{40}',wallet)) or (source and not re.fullmatch(r'0x[0-9a-fA-F]{40}',source)) or (tx and not re.fullmatch(r'0x[0-9a-fA-F]{64}',tx)):raise ValueError('Invalid follow notification')
         key='follow:'+chain+':'+contract.lower()+':'+reason+':'+(wallet.lower() or 'project')
-        title='MintGo：跟随 Mint 未执行提醒'
+        title='MintGo：16钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：跟随 Mint 未执行提醒'
         text=f'链：{chain}\nNFT 合约：{contract}\n原因：{FOLLOW_REASONS[reason]}'
         if source:text+=f'\n目标钱包：{source}'
         if tx:text+=f'\n目标 Mint 交易：{tx}'
