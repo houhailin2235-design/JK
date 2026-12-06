@@ -6,6 +6,7 @@ LOCK=threading.Lock()
 STATE=STATE_ROOT/'mintgo-notifications.json'
 CHAINS={'ethereum','base','elysium','robinhood'}
 FOLLOW_REASONS={
+    'reservation_capacity_full':'该合约必须先 reserve 预约，再 mint。已铸造数量与已预约数量之和已达供应上限，当前无法新预约；本地钱包无有效预约，直接 mint 会回退。本次未执行预约或 Mint。',
     'configuration_test':'16钱包跟随提醒接口测试。实际自动运行状态以本地窗口为准。',
     'unsupported_contract_needs_review':'合约或 Mint 入口尚未通过审核；可能存在收费、持币、白名单或签名条件，不能安全自动执行',
     'paid_mint':'当前 Mint 需要支付费用',
