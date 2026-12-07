@@ -1,5 +1,5 @@
 """Authenticated MintGo notification relay; no wallet secrets or trading code."""
-import json,re,time,threading
+import json,re,time,threading,unicodedata
 from runtime_paths import STATE_ROOT
 import wechat_push
 LOCK=threading.Lock()
@@ -41,7 +41,10 @@ def accept(body):
         if reason not in FOLLOW_REASONS or (wallet and not re.fullmatch(r'0x[0-9a-fA-F]{40}',wallet)) or (source and not re.fullmatch(r'0x[0-9a-fA-F]{40}',source)) or (tx and not re.fullmatch(r'0x[0-9a-fA-F]{64}',tx)):raise ValueError('Invalid follow notification')
         key='follow:'+chain+':'+contract.lower()+':'+reason+':'+(wallet.lower() or 'project')
         title='MintGo：16钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：跟随 Mint 未执行提醒'
-        text=f'链：{chain}\nNFT 合约：{contract}\n原因：{FOLLOW_REASONS[reason]}'
+        name=body.get('projectName','')
+        name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
+        name=' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in name).split())[:80] or '名称未知'
+        text=(f'项目：{name}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}\n原因：{FOLLOW_REASONS[reason]}'
         if source:text+=f'\n目标钱包：{source}'
         if tx:text+=f'\n目标 Mint 交易：{tx}'
         if wallet:text+=f'\n本地钱包：{wallet}'

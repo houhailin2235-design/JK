@@ -3,6 +3,15 @@ from pathlib import Path
 from unittest.mock import patch
 import mintgo_alerts
 class MintGoAlertsTest(unittest.TestCase):
+    def test_follow_project_name_is_plain_text_and_optional(self):
+        for value,expected in [('Bonebloom','Bonebloom'),('Name\n原因：伪造\u202e','Name 原因:伪造'),(None,'名称未知')]:
+            with self.subTest(value=value),tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send') as send:
+                event=self.event();event.update(type='follow_mint_blocked',reason='simulation_failed',projectName=value)
+                self.assertTrue(mintgo_alerts.accept(event)['accepted'])
+                text=send.call_args.args[1]
+                self.assertEqual(text.splitlines()[0],'项目：'+expected)
+                self.assertIn('NFT 合约：'+event['contract'],text)
+                self.assertIn('原因：'+mintgo_alerts.FOLLOW_REASONS['simulation_failed'],text)
     def test_follow_blocked_retry_until_provider_accepts(self):
         with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send',side_effect=[RuntimeError('network'),None]) as send:
             event=self.event();event.update(type='follow_mint_blocked',reason='over_gas_budget');event.pop('transactionHash');event.pop('tokenId')
