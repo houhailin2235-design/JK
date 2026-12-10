@@ -3,6 +3,13 @@ from pathlib import Path
 from unittest.mock import patch
 import mintgo_alerts
 class MintGoAlertsTest(unittest.TestCase):
+    def test_precise_free_mint_reasons_are_accepted_and_rendered(self):
+        for reason in ('free_slots_busy','price_feed_unavailable','simulation_service_unavailable','unsafe_free_mint','contract_code_changed'):
+            with self.subTest(reason=reason),tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send') as send:
+                event=self.event();event.update(type='follow_mint_blocked',reason=reason,projectName='Slumlords')
+                self.assertTrue(mintgo_alerts.accept(event)['accepted'])
+                self.assertIn(mintgo_alerts.FOLLOW_REASONS[reason],send.call_args.args[1])
+
     def test_follow_project_name_is_plain_text_and_optional(self):
         for value,expected in [('Bonebloom','Bonebloom'),('Name\n原因：伪造\u202e','Name 原因:伪造'),(None,'名称未知')]:
             with self.subTest(value=value),tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send') as send:

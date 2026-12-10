@@ -6,15 +6,20 @@ LOCK=threading.Lock()
 STATE=STATE_ROOT/'mintgo-notifications.json'
 CHAINS={'ethereum','base','elysium','robinhood'}
 FOLLOW_REASONS={
+    'free_slots_busy':'当前免费名额或可用槽位暂时不足，未签名；后续扫描会重新检查',
+    'price_feed_unavailable':'原生币美元报价暂不可用或已过期；为保持累计1美元Gas上限暂停执行，报价恢复后继续',
+    'simulation_service_unavailable':'只读交易模拟节点暂不可用，未签名，恢复后继续',
+    'unsafe_free_mint':'模拟结果包含额外资产动作或非预期NFT，未签名，需要进一步审核',
+    'contract_code_changed':'合约当前运行代码与已审核版本不一致，未签名，等待重新审核',
     'reservation_capacity_full':'该合约必须先 reserve 预约，再 mint。已铸造数量与已预约数量之和已达供应上限，当前无法新预约；本地钱包无有效预约，直接 mint 会回退。本次未执行预约或 Mint。',
-    'configuration_test':'16钱包跟随提醒接口测试。实际自动运行状态以本地窗口为准。',
-    'unsupported_contract_needs_review':'合约或 Mint 入口尚未通过审核；可能存在收费、持币、白名单或签名条件，不能安全自动执行',
+    'configuration_test':'目标钱包跟随提醒接口测试。实际自动运行状态以云端服务为准。',
+    'unsupported_contract_needs_review':'已发现目标钱包 Mint，但该合约入口尚未适配，暂未执行自动跟随；这不代表已确认收费或存在资格限制',
     'paid_mint':'当前 Mint 需要支付费用',
     'free_price_unverified':'无法确认当前 Mint 免费',
     'holder_or_allowlist_required':'需要持币、白名单或其他资格',
     'over_gas_budget':'预计 Gas 将超过每钱包每链本次累计 1 美元上限',
     'wallet_gas_budget_exhausted':'该钱包该链本次 Gas 预算已耗尽',
-    'simulation_failed':'交易模拟或条件核对未通过，可能有资格限制；未签名',
+    'simulation_failed':'当前钱包的交易模拟或条件核对未通过，未签名；尚不能据此认定有白名单或持币限制',
     'insufficient_gas_balance':'钱包原生币余额不足以支付 Gas',
     'source_verification_failed':'目标钱包 Mint 证据未通过确认或链上复核',
     'mint_not_active':'公开 Mint 尚未开始或已经结束',
