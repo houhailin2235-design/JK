@@ -25,6 +25,32 @@ class MintGoAlertsTest(unittest.TestCase):
             self.assertFalse(mintgo_alerts.accept(event)['accepted'])
             state=__import__('json').loads(mintgo_alerts.STATE.read_text());next(iter(state.values()))['at']-=61;mintgo_alerts.STATE.write_text(__import__('json').dumps(state))
             self.assertTrue(mintgo_alerts.accept(event)['accepted']);self.assertTrue(mintgo_alerts.accept(event)['duplicate']);self.assertEqual(send.call_count,2)
+    def test_bsc_mint_and_sale_notify_independently_with_actual_token_count(self):
+        for sale in (False,True):
+            with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send') as send:
+                event=self.event();event.update(chain='bsc',projectName='GEODE',tokenIds=['1','2'])
+                if sale:event.update(type='sale_confirmed',paymentSymbol='WBNB',netPaymentWei='1230000000000000')
+                result=mintgo_alerts.accept(event);self.assertTrue(result['accepted']);self.assertTrue(mintgo_alerts.accept(event)['duplicate'])
+                title,text=send.call_args.args;self.assertIn('GEODE',text);self.assertIn('链：bsc',text)
+                if sale:self.assertIn('0.00123 WBNB',text);self.assertIn('卖出',title)
+                else:self.assertIn('数量：2',text)
+    def test_invalid_sale_amount_rejected_before_push(self):
+        event=self.event();event.update(type='sale_confirmed',chain='bsc',paymentSymbol='WBNB',netPaymentWei='-1')
+        with patch.object(mintgo_alerts.wechat_push,'send') as send:
+            with self.assertRaises(ValueError):mintgo_alerts.accept(event)
+            send.assert_not_called()
+    def test_one_project_summary_counts_success_and_failure_without_wallet_spam(self):
+        with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send') as send:
+            event=self.event();event.update(type='mint_summary',chain='bsc',projectName='GEODE',totalWallets=10,successWallets=8,failedWallets=2,mintedQuantity=8,tokenIds=['1'],transactionHashes=[],reasons=['simulation_failed'],revertedWallets=1,notExecutedWallets=1)
+            self.assertTrue(mintgo_alerts.accept(event)['accepted']);self.assertTrue(mintgo_alerts.accept(event)['duplicate']);self.assertEqual(send.call_count,1)
+            text=send.call_args.args[1];self.assertIn('成功 8 个，失败或未执行 2 个',text);self.assertIn('合计成功 Mint：8',text)
+            bad={**event,'successWallets':9}
+            with self.assertRaises(ValueError):mintgo_alerts.accept(bad)
+    def test_sale_project_summary_is_single_and_reports_received_wbnb(self):
+        with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send') as send:
+            event=self.event();event.update(type='sale_summary',chain='bsc',projectName='GEODE',soldQuantity=5,failedTransactions=1,remainingQuantity=0,tokenIds=['1','2'],transactionHashes=[],paymentSymbol='WBNB',netPaymentWei='1230000000000000')
+            self.assertTrue(mintgo_alerts.accept(event)['accepted']);self.assertTrue(mintgo_alerts.accept(event)['duplicate']);self.assertEqual(send.call_count,1)
+            text=send.call_args.args[1];self.assertIn('已卖出：5 个',text);self.assertIn('失败：1 笔',text);self.assertIn('0.00123 WBNB',text)
     def event(self):return {'type':'mint_confirmed','chain':'robinhood','contract':'0x'+'1'*40,'wallet':'0x'+'2'*40,'transactionHash':'0x'+'3'*64,'tokenId':'1','observedAt':time.time()}
     def test_mint_dedup_and_ambiguous_delivery_not_retried(self):
         with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send',side_effect=RuntimeError('network')) as send:

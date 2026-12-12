@@ -4,7 +4,7 @@ from runtime_paths import STATE_ROOT
 import wechat_push
 LOCK=threading.Lock()
 STATE=STATE_ROOT/'mintgo-notifications.json'
-CHAINS={'ethereum','base','elysium','robinhood'}
+CHAINS={'ethereum','base','elysium','robinhood','bsc'}
 FOLLOW_REASONS={
     'free_slots_busy':'当前免费名额或可用槽位暂时不足，未签名；后续扫描会重新检查',
     'price_feed_unavailable':'原生币美元报价暂不可用或已过期；为保持累计1美元Gas上限暂停执行，报价恢复后继续',
@@ -31,25 +31,76 @@ FOLLOW_REASONS={
     'chain_not_caught_up':'目标钱包交易扫描正在追赶区块，可能延迟发现 Mint'
 }
 def accept(body):
-    if not isinstance(body,dict) or body.get('type') not in ('mint_confirmed','holder_eligible','follow_mint_blocked'):raise ValueError('Invalid notification type')
+    if not isinstance(body,dict) or body.get('type') not in ('mint_confirmed','sale_confirmed','mint_summary','sale_summary','holder_eligible','follow_mint_blocked'):raise ValueError('Invalid notification type')
     chain=body.get('chain');contract=body.get('contract','')
     if chain not in CHAINS or not re.fullmatch(r'0x[0-9a-fA-F]{40}',contract):raise ValueError('Invalid chain or contract')
     if not isinstance(body.get('observedAt'),(int,float)) or not 0<=time.time()-body['observedAt']<=300:raise ValueError('Stale notification')
-    if body['type']=='mint_confirmed':
+    if body['type'] in ('mint_summary','sale_summary'):
+        sale=body['type']=='sale_summary';key=chain+(':sale-summary:' if sale else ':mint-summary:')+contract.lower()
+        name=body.get('projectName','');name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
+        name=' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in name).split())[:80] or '名称未知'
+        ids=body.get('tokenIds',[]);hashes=body.get('transactionHashes',[])
+        if not isinstance(ids,list) or len(ids)>100 or any(not isinstance(t,str) or not re.fullmatch(r'[0-9]{1,78}',t) for t in ids):raise ValueError('Invalid summary NFT identifiers')
+        if not isinstance(hashes,list) or len(hashes)>10 or any(not isinstance(t,str) or not re.fullmatch(r'0x[0-9a-fA-F]{64}',t) for t in hashes):raise ValueError('Invalid summary hashes')
+        def count(field):
+            value=body.get(field,0)
+            if type(value) is not int or not 0<=value<=1000000:raise ValueError('Invalid summary count')
+            return value
+        title='MintGo：卖出结果汇总' if sale else 'MintGo：Mint 结果汇总'
+        text=f'项目：{name}\n链：{chain}\nNFT 合约：{contract}'
+        if sale:
+            sold=count('soldQuantity');failed=count('failedTransactions');remaining=count('remainingQuantity');pending=count('pendingTransactions')
+            amount=body.get('netPaymentWei','');symbol=body.get('paymentSymbol','')
+            if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or symbol not in ('WBNB','WETH','WHYPE') or (sold and int(amount)<=0):raise ValueError('Invalid summary payment')
+            whole,fraction=divmod(int(amount),10**18);value=str(whole)+(('.'+str(fraction).zfill(18).rstrip('0')) if fraction else '')
+            text+=f'\n已卖出：{sold} 个\n失败：{failed} 笔\n待卖：{remaining} 个'
+            if pending:text+=f'\n待确认或核对：{pending} 笔'
+            text+=f'\n合计到账：{value} {symbol}（已扣市场费用，未扣 Gas）'
+        else:
+            total=count('totalWallets');success=count('successWallets');failed=count('failedWallets');pending=count('pendingWallets');quantity=count('mintedQuantity')
+            if not 1<=total<=100 or success+failed+pending!=total or quantity<success:raise ValueError('Inconsistent wallet summary')
+            text+=f'\n{total} 个钱包：成功 {success} 个，失败或未执行 {failed} 个'
+            if pending:text+=f'，待确认或核对 {pending} 个'
+            text+=f'\n合计成功 Mint：{quantity} 个 NFT'
+            reverted=count('revertedWallets');not_executed=count('notExecutedWallets')
+            if reverted or not_executed:text+=f'\n未成功明细：链上失败 {reverted} 个钱包，未执行 {not_executed} 个钱包'
+            reasons=body.get('reasons',[])
+            if not isinstance(reasons,list) or len(reasons)>3 or any(r not in FOLLOW_REASONS for r in reasons):raise ValueError('Invalid summary reasons')
+            if reasons:text+='\n原因：'+'；'.join(FOLLOW_REASONS[r] for r in reasons)
+        if ids:text+='\nNFT 编号：'+', '.join(ids[:20])+(' 等' if len(ids)>20 else '')
+        if hashes:text+='\n成功交易：'+'\n'.join(hashes)
+        text+='\n同项目本类结果仅汇总提醒一次。'
+    elif body['type'] in ('mint_confirmed','sale_confirmed'):
         tx=body.get('transactionHash','');wallet=body.get('wallet','');token=body.get('tokenId','')
-        if not re.fullmatch(r'0x[0-9a-fA-F]{64}',tx) or not re.fullmatch(r'0x[0-9a-fA-F]{40}',wallet) or not re.fullmatch(r'[0-9]{1,78}',token):raise ValueError('Invalid confirmed mint')
-        key=chain+':mint:'+tx.lower()
-        title='MintGo：NFT Mint 已确认'
-        text=f'链：{chain}\nNFT 合约：{contract}\n编号：{token}\n钱包：{wallet}\n交易：{tx}\n由本地账本核对回执和确认数；不代表已卖出。'
+        if not re.fullmatch(r'0x[0-9a-fA-F]{64}',tx) or not re.fullmatch(r'0x[0-9a-fA-F]{40}',wallet) or not re.fullmatch(r'[0-9]{1,78}',token):raise ValueError('Invalid confirmed transaction')
+        sale=body['type']=='sale_confirmed';op='sale' if sale else 'mint'
+        key=chain+':'+op+':'+tx.lower()
+        title='MintGo：NFT 卖出已确认' if sale else 'MintGo：NFT Mint 已确认'
+        name=body.get('projectName','')
+        name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
+        name=' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in name).split())[:80] or '名称未知'
+        ids=[token] if sale else body.get('tokenIds',[token])
+        if not isinstance(ids,list) or not 1<=len(ids)<=100 or any(not isinstance(t,str) or not re.fullmatch(r'[0-9]{1,78}',t) for t in ids) or len(set(ids))!=len(ids) or token not in ids:raise ValueError('Invalid NFT identifiers')
+        text=f'项目：{name}\n链：{chain}\nNFT 合约：{contract}\n数量：{len(ids)}\n编号：{", ".join(ids)}\n钱包：{wallet}\n交易：{tx}'
+        if sale:
+            amount=body.get('netPaymentWei','');symbol=body.get('paymentSymbol','')
+            if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or int(amount)<=0 or symbol not in ('WBNB','WETH','WHYPE'):raise ValueError('Invalid sale payment')
+            whole,fraction=divmod(int(amount),10**18);value=str(whole)+(('.'+str(fraction).zfill(18).rstrip('0')) if fraction else '')
+            text+=f'\n到账：{value} {symbol}（已扣市场费用，未扣 Gas）\n已核对卖出回执、NFT 转出和到账。'
+        else:text+='\n已核对 Mint 回执和确认数；不代表已卖出。'
     elif body['type']=='follow_mint_blocked':
         reason=body.get('reason');wallet=body.get('wallet','');source=body.get('sourceWallet','');tx=body.get('sourceTransactionHash','')
         if reason not in FOLLOW_REASONS or (wallet and not re.fullmatch(r'0x[0-9a-fA-F]{40}',wallet)) or (source and not re.fullmatch(r'0x[0-9a-fA-F]{40}',source)) or (tx and not re.fullmatch(r'0x[0-9a-fA-F]{64}',tx)):raise ValueError('Invalid follow notification')
         key='follow:'+chain+':'+contract.lower()+':'+reason+':'+(wallet.lower() or 'project')
-        title='MintGo：16钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：跟随 Mint 未执行提醒'
+        title='MintGo：目标钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：跟随 Mint 未执行提醒'
         name=body.get('projectName','')
         name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
         name=' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in name).split())[:80] or '名称未知'
         text=(f'项目：{name}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}\n原因：{FOLLOW_REASONS[reason]}'
+        if 'totalWallets' in body:
+            total=body.get('totalWallets');success=body.get('successWallets');failed=body.get('failedWallets')
+            if type(total) is not int or not 1<=total<=100 or success!=0 or failed!=total:raise ValueError('Invalid blocked summary')
+            text+=f'\n{total} 个钱包：成功 0 个，失败或未执行 {failed} 个'
         if source:text+=f'\n目标钱包：{source}'
         if tx:text+=f'\n目标 Mint 交易：{tx}'
         if wallet:text+=f'\n本地钱包：{wallet}'
