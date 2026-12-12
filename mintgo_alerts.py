@@ -5,6 +5,10 @@ import wechat_push
 LOCK=threading.Lock()
 STATE=STATE_ROOT/'mintgo-notifications.json'
 CHAINS={'ethereum','base','elysium','robinhood','bsc'}
+def payment_text(amount,symbol,decimals=18,positive=True):
+    if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or symbol not in ('WBNB','WETH','WHYPE','BNB','ETH','HYPE','USDG') or type(decimals) is not int or not 0<=decimals<=36 or (positive and int(amount)<=0):raise ValueError('Invalid sale payment')
+    whole,fraction=divmod(int(amount),10**decimals)
+    return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
     'free_slots_busy':'当前免费名额或可用槽位暂时不足，未签名；后续扫描会重新检查',
     'price_feed_unavailable':'原生币美元报价暂不可用或已过期；为保持累计1美元Gas上限暂停执行，报价恢复后继续',
@@ -51,11 +55,15 @@ def accept(body):
         if sale:
             sold=count('soldQuantity');failed=count('failedTransactions');remaining=count('remainingQuantity');pending=count('pendingTransactions')
             amount=body.get('netPaymentWei','');symbol=body.get('paymentSymbol','')
-            if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or symbol not in ('WBNB','WETH','WHYPE','BNB','ETH','HYPE') or (sold and int(amount)<=0):raise ValueError('Invalid summary payment')
-            whole,fraction=divmod(int(amount),10**18);value=str(whole)+(('.'+str(fraction).zfill(18).rstrip('0')) if fraction else '')
+            value=payment_text(amount,symbol,body.get('paymentDecimals',18),bool(sold))
+            payments=body.get('payments')
+            if payments is not None:
+                if not isinstance(payments,list) or not 1<=len(payments)<=8 or any(not isinstance(p,dict) for p in payments):raise ValueError('Invalid summary payments')
+                if payments[0].get('amount')!=amount or payments[0].get('symbol')!=symbol or payments[0].get('decimals')!=body.get('paymentDecimals',18):raise ValueError('Inconsistent summary payments')
+                value=' + '.join(payment_text(p.get('amount'),p.get('symbol'),p.get('decimals'),bool(sold)) for p in payments)
             text+=f'\n已卖出：{sold} 个\n失败：{failed} 笔\n待卖：{remaining} 个'
             if pending:text+=f'\n待确认或核对：{pending} 笔'
-            text+=f'\n合计到账：{value} {symbol}（已扣市场费用，未扣 Gas）'
+            text+=f'\n合计到账：{value}（已扣市场费用，未扣 Gas）'
         else:
             total=count('totalWallets');success=count('successWallets');failed=count('failedWallets');pending=count('pendingWallets');quantity=count('mintedQuantity')
             if not 1<=total<=100 or success+failed+pending!=total or quantity<success:raise ValueError('Inconsistent wallet summary')
@@ -84,9 +92,8 @@ def accept(body):
         text=f'项目：{name}\n链：{chain}\nNFT 合约：{contract}\n数量：{len(ids)}\n编号：{", ".join(ids)}\n钱包：{wallet}\n交易：{tx}'
         if sale:
             amount=body.get('netPaymentWei','');symbol=body.get('paymentSymbol','')
-            if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or int(amount)<=0 or symbol not in ('WBNB','WETH','WHYPE','BNB','ETH','HYPE'):raise ValueError('Invalid sale payment')
-            whole,fraction=divmod(int(amount),10**18);value=str(whole)+(('.'+str(fraction).zfill(18).rstrip('0')) if fraction else '')
-            text+=f'\n到账：{value} {symbol}（已扣市场费用，未扣 Gas）\n已核对卖出回执、NFT 转出和到账。'
+            value=payment_text(amount,symbol,body.get('paymentDecimals',18))
+            text+=f'\n到账：{value}（已扣市场费用，未扣 Gas）\n已核对卖出回执、NFT 转出和到账。'
         else:text+='\n已核对 Mint 回执和确认数；不代表已卖出。'
     elif body['type']=='follow_mint_blocked':
         reason=body.get('reason');wallet=body.get('wallet','');source=body.get('sourceWallet','');tx=body.get('sourceTransactionHash','')

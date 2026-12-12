@@ -57,6 +57,11 @@ class MintGoAlertsTest(unittest.TestCase):
                 event=self.event();event.update(type='sale_summary',chain=chain,projectName='Fixture',soldQuantity=1,failedTransactions=0,remainingQuantity=0,tokenIds=['1'],transactionHashes=[],paymentSymbol=symbol,netPaymentWei='1230000000000000')
                 self.assertTrue(mintgo_alerts.accept(event)['accepted']);self.assertTrue(mintgo_alerts.accept(event)['duplicate']);self.assertEqual(send.call_count,1)
                 self.assertIn('0.00123 '+symbol,send.call_args.args[1])
+    def test_usdg_six_decimal_and_mixed_currency_summary(self):
+        with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send') as send:
+            event=self.event();event.update(type='sale_summary',soldQuantity=2,failedTransactions=0,remainingQuantity=0,tokenIds=['1','2'],transactionHashes=[],paymentSymbol='USDG',paymentDecimals=6,netPaymentWei='1230000',payments=[{'symbol':'USDG','decimals':6,'amount':'1230000'},{'symbol':'ETH','decimals':18,'amount':'1000000000000000'}])
+            self.assertTrue(mintgo_alerts.accept(event)['accepted']);self.assertTrue(mintgo_alerts.accept(event)['duplicate']);self.assertEqual(send.call_count,1)
+            text=send.call_args.args[1];self.assertIn('1.23 USDG + 0.001 ETH',text)
     def event(self):return {'type':'mint_confirmed','chain':'robinhood','contract':'0x'+'1'*40,'wallet':'0x'+'2'*40,'transactionHash':'0x'+'3'*64,'tokenId':'1','observedAt':time.time()}
     def test_mint_dedup_and_ambiguous_delivery_not_retried(self):
         with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send',side_effect=RuntimeError('network')) as send:
