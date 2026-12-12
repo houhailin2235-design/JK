@@ -51,7 +51,7 @@ def accept(body):
         if sale:
             sold=count('soldQuantity');failed=count('failedTransactions');remaining=count('remainingQuantity');pending=count('pendingTransactions')
             amount=body.get('netPaymentWei','');symbol=body.get('paymentSymbol','')
-            if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or symbol not in ('WBNB','WETH','WHYPE') or (sold and int(amount)<=0):raise ValueError('Invalid summary payment')
+            if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or symbol not in ('WBNB','WETH','WHYPE','BNB','ETH','HYPE') or (sold and int(amount)<=0):raise ValueError('Invalid summary payment')
             whole,fraction=divmod(int(amount),10**18);value=str(whole)+(('.'+str(fraction).zfill(18).rstrip('0')) if fraction else '')
             text+=f'\n已卖出：{sold} 个\n失败：{failed} 笔\n待卖：{remaining} 个'
             if pending:text+=f'\n待确认或核对：{pending} 笔'
@@ -84,7 +84,7 @@ def accept(body):
         text=f'项目：{name}\n链：{chain}\nNFT 合约：{contract}\n数量：{len(ids)}\n编号：{", ".join(ids)}\n钱包：{wallet}\n交易：{tx}'
         if sale:
             amount=body.get('netPaymentWei','');symbol=body.get('paymentSymbol','')
-            if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or int(amount)<=0 or symbol not in ('WBNB','WETH','WHYPE'):raise ValueError('Invalid sale payment')
+            if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or int(amount)<=0 or symbol not in ('WBNB','WETH','WHYPE','BNB','ETH','HYPE'):raise ValueError('Invalid sale payment')
             whole,fraction=divmod(int(amount),10**18);value=str(whole)+(('.'+str(fraction).zfill(18).rstrip('0')) if fraction else '')
             text+=f'\n到账：{value} {symbol}（已扣市场费用，未扣 Gas）\n已核对卖出回执、NFT 转出和到账。'
         else:text+='\n已核对 Mint 回执和确认数；不代表已卖出。'
