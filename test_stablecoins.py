@@ -22,7 +22,7 @@ class StableCexTests(unittest.TestCase):
         for value in ['0','-1','nan','inf']:
             self.assertFalse(self.normalize('Gate',[{'currency_pair':'USDC_USDT','last':value,'quote_volume':'20000'}]))
     def test_exact_symbols_only(self):
-        self.assertTrue(is_stablecoin('USD1'));self.assertTrue(is_stablecoin('usdt'));self.assertFalse(is_stablecoin('USDTX'));self.assertEqual(alert_threshold({'token':'BTC'}),25)
+        self.assertTrue(is_stablecoin('USD1'));self.assertTrue(is_stablecoin('usdt'));self.assertFalse(is_stablecoin('USDTX'));self.assertEqual(alert_threshold({'token':'BTC'}),50)
     def test_five_percent_reaches_notification_end_to_end(self):
         normal=Detector(self.config);stable=Detector(detector_config(self.config));r={'key':'Gate:USD1_USDT','symbol':'USD1','price':1.,'observed_at':self.now}
         self.assertFalse(observe_crash(r,normal,stable));r={**r,'price':.95,'observed_at':self.now+30};events=observe_crash(r,normal,stable);self.assertTrue(events)

@@ -10,7 +10,7 @@ class LiquidityPushChecks(unittest.TestCase):
         self.ca='0xdfeb13936a8975f9f788e73fb93861ce461541f9'
         self.now=time.time()
         self.pool={'chain':'bsc','contract':self.ca,'liquidity':100000,'volume_h24':100000,'quality_ok':True,'eligible':True,'observed_at':self.now,'pair':'p'}
-        self.event={**self.pool,'type':'multi_pool_price_drop','token':'XNL','drop_percent':30}
+        self.event={**self.pool,'type':'multi_pool_price_drop','token':'XNL','drop_percent':60}
     def check(self,event,pools,identities=None):
         return q.evaluate(event,pools,self.config,self.now,lambda _:identities if identities is not None else [('bsc',self.ca)])
     def test_xnl_low_liquidity_suppresses_dex_push(self):

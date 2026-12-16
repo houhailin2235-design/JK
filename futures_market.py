@@ -1,4 +1,5 @@
 """Public Binance USDT crypto perpetual alerts. No account or trading endpoints."""
+from stablecoins import futures_drop_threshold
 import collections
 import json
 import math
@@ -8,7 +9,7 @@ import urllib.request
 
 LOCK=threading.Lock()
 STATE={'connected':False,'updated':None,'symbols':0,'error':'等待合约行情启动',
-       'market':'Binance USDT crypto perpetual','threshold_percent':25,'windows':[5,30,60,300]}
+       'market':'Binance USDT crypto perpetual','threshold_percent':25,'surge_threshold_percent':25,'crash_threshold_percent':50,'stable_crash_threshold_percent':25,'windows':[5,30,60,300]}
 
 def status():
     with LOCK:return dict(STATE)
@@ -31,7 +32,7 @@ def qualifies(event,now):
     value=event.get('rise_percent') if event['type']=='futures_surge' else event.get('drop_percent')
     numbers=(value,event.get('price'),event.get('observed_at'),event.get('source_timestamp'))
     if any(isinstance(v,bool) or not isinstance(v,(float,int)) or not math.isfinite(v) for v in numbers):return False
-    return bool(event.get('market_type')=='perpetual' and not event.get('stale') and value>=25
+    return bool(event.get('market_type')=='perpetual' and not event.get('stale') and value>=(25 if event['type']=='futures_surge' else futures_drop_threshold(event.get('symbol') or event.get('token')))
                 and event['price']>0 and -5<=now-event['observed_at']<=90
                 and -5<=now-event['source_timestamp']<=90)
 
@@ -51,7 +52,7 @@ class Detector:
             old=next((s for s in reversed(h) if stamp-seconds-5<=s[0]<=stamp-seconds),None)
             if old is None:continue
             change=(price/old[1]-1)*100
-            direction='futures_surge' if change>=25 else 'futures_crash' if change<=-25 else None
+            direction='futures_surge' if change>=25 else 'futures_crash' if change<=-futures_drop_threshold(allowed[symbol]) else None
             if not direction or stamp-self.last.get((symbol,direction),-1e20)<600:continue
             self.last[(symbol,direction)]=stamp
             events.append({'type':direction,'market_type':'perpetual','venue':'Binance Futures',

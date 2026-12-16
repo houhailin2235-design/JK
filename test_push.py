@@ -8,14 +8,14 @@ class PushChecks(unittest.TestCase):
     def test_extreme_candidates_are_explicitly_alerted(self):
         self.assertTrue(qualifies(liquid({'type':'extreme_spread','spread_identity':'candidate','indicative_spread_percent':301})))
         self.assertFalse(qualifies({'type':'extreme_spread','indicative_spread_percent':300}))
-    def test_only_verified_over_25(self):
+    def test_only_verified_at_50(self):
         base=liquid({'type':'indicative_spread','spread_identity':'verified','indicative_spread_percent':25})
         self.assertFalse(qualifies(base))
-        self.assertTrue(qualifies(dict(base,indicative_spread_percent=25.01)))
+        self.assertTrue(qualifies(dict(base,indicative_spread_percent=50)))
         self.assertFalse(qualifies(dict(base,indicative_spread_percent=99,spread_identity='candidate')))
         self.assertFalse(qualifies(dict(base,type='crash',indicative_spread_percent=99)))
     def test_clawbot_only_spreads_and_feature_switch(self):
-        spread=liquid({'type':'indicative_spread','spread_identity':'verified','indicative_spread_percent':26})
+        spread=liquid({'type':'indicative_spread','spread_identity':'verified','indicative_spread_percent':50})
         with patch.dict('os.environ',{'CLAWBOT_SPREAD_ENABLED':'true'}):
             self.assertEqual(wechat_push.channels_for(spread),['wechat','clawbot'])
             self.assertEqual(wechat_push.channels_for(dict(spread,indicative_spread_percent=25)),['wechat'])

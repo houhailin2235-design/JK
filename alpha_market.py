@@ -7,6 +7,7 @@ import threading
 import time
 import cex_review
 from asset_filter import excluded
+from stablecoins import is_stablecoin
 
 VENUE='Binance Alpha'
 BASE='https://www.binance.com/bapi/defi/v1/public/'
@@ -14,7 +15,7 @@ TOKEN_URL=BASE+'wallet-direct/buw/wallet/cex/alpha/all/token/list'
 LOCK=threading.Lock()
 TOKENS={}
 STATE={'updated':None,'error':'等待Alpha首次采样','tokens':0,'matched':0,'candidates':0,
-       'reviewed':0,'poll_seconds':30,'threshold_percent':20,'execution_enabled':False}
+       'reviewed':0,'poll_seconds':30,'threshold_percent':50,'stable_threshold_percent':20,'execution_enabled':False}
 CHAINS={'1':'ethereum','56':'bsc','8453':'base','42161':'arbitrum','137':'polygon',
         '59144':'linea','5000':'mantle','534352':'scroll','324':'zksync'}
 
@@ -86,7 +87,7 @@ def candidates(tokens,peers,now):
         except (ValueError,TypeError,KeyError):continue
         t=tokens.get(r.get('symbol'))
         # A 15% preliminary gate allows movement between reference and actual order books.
-        if t and max(p/t['price'],t['price']/p)>=1.15:grouped[r['symbol']].append(r)
+        if t and max(p/t['price'],t['price']/p)>=(1.15 if is_stablecoin(r['symbol']) else 1.4):grouped[r['symbol']].append(r)
     return dict(grouped)
 
 def run(publish,state,state_lock):

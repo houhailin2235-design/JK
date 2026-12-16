@@ -41,8 +41,8 @@ class AnomalyChecks(unittest.TestCase):
         result=a.cross_signal(self.row,[peer],self.now)
         self.assertEqual(result['buy_venue'],'Bitget');self.assertEqual(result['sell_venue'],'Gate')
         self.assertEqual(result['cex_spread_percent'],60)
-        self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.1999,'ask':1.21}],self.now))
-        self.assertEqual(a.cross_signal(self.row,[{**peer,'bid':1.2001,'ask':1.21}],self.now)['cex_spread_percent'],20.01)
+        self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.4999,'ask':1.51}],self.now))
+        self.assertEqual(a.cross_signal(self.row,[{**peer,'bid':1.5,'ask':1.51}],self.now)['cex_spread_percent'],50)
         self.assertIsNone(a.cross_signal(self.row,[{**peer,'bid':1.01,'ask':1.02}],self.now))
     def test_stale_quote_or_wrong_quote_and_inverted_rejected(self):
         peer={**self.row,'venue':'Gate','bid':1.6,'ask':1.61}

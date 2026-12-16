@@ -8,7 +8,7 @@ class FuturesTests(unittest.TestCase):
     def item(self,price,stamp,**kw):return dict(s='EVAAUSDT',c=str(price),q='100000',E=stamp*1000,**kw)
     def test_windows_rise_drop_and_cooldown(self):
         for seconds in (5,30,60,300):
-            for price,kind in ((125,'futures_surge'),(75,'futures_crash')):
+            for price,kind in ((125,'futures_surge'),(50,'futures_crash')):
                 d=f.Detector();self.assertEqual(d.observe(self.item(100,self.now),self.allowed,self.now),[])
                 events=d.observe(self.item(price,self.now+seconds),self.allowed,self.now+seconds)
                 self.assertTrue(events);self.assertEqual(events[0]['type'],kind)
@@ -32,12 +32,12 @@ class FuturesTests(unittest.TestCase):
         self.assertEqual(result,self.allowed)
     def test_push_independent_from_funding_and_no_trading(self):
         d=f.Detector();d.observe(self.item(100,self.now-5),self.allowed,self.now-5)
-        event=d.observe(self.item(75,self.now),self.allowed,self.now)[0]
+        event=d.observe(self.item(50,self.now),self.allowed,self.now)[0]
         event['funding_review']={'status':'blocked'}
         self.assertTrue(push.qualifies(event))
         with patch.object(push,'send') as send:push.send_market(event)
         self.assertIn('币安合约暴跌',send.call_args.args[0]);self.assertIn('不是杠杆收益',send.call_args.args[1])
-        self.assertFalse(push.qualifies({**event,'drop_percent':24.99}))
+        self.assertFalse(push.qualifies({**event,'drop_percent':49.99}))
         self.assertFalse(f.qualifies(event,self.now+91))
         self.assertFalse(f.qualifies({**event,'source_timestamp':self.now-100},self.now))
 

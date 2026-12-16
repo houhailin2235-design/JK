@@ -9,12 +9,12 @@ class IndependentCrashChecks(unittest.TestCase):
     def setUp(self):
         self.now=time.time()
         self.event={'type':'cex_crash','venue':'OKX','chain':'OKX','token':'WLFI',
-                    'pair':'WLFI-USDT','drop_percent':40,'price':0.023,
+                    'pair':'WLFI-USDT','drop_percent':60,'price':0.023,
                     'old_price':0.038333,'observed_at':self.now,'window_seconds':60}
 
     def test_threshold_and_all_venues_without_pools(self):
         for venue in ('OKX','Binance','Gate','Bitget'):
-            for drop,expected in ((24.99,False),(25,True),(40,True)):
+            for drop,expected in ((49.99,False),(50,True),(60,True)):
                 event={**self.event,'venue':venue,'chain':venue,'drop_percent':drop}
                 with patch.object(quality,'gate_identities',side_effect=AssertionError('no identity lookup')):
                     proof=quality.evaluate(event,[],{},self.now)
@@ -37,7 +37,7 @@ class IndependentCrashChecks(unittest.TestCase):
         with patch.object(push,'send') as send:
             push.send_market(self.event)
         title,body=send.call_args.args
-        self.assertIn('交易所暴跌 40.00%',title)
+        self.assertIn('交易所暴跌 60.00%',title)
         for value in ('OKX','WLFI-USDT','60秒','不代表可套利'):
             self.assertIn(value,body)
         self.assertNotIn('流动性：$0',body)

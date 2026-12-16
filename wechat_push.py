@@ -2,6 +2,7 @@ from asset_filter import excluded
 """PushPlus transport. Token remains server-side; no token is included in status/logs."""
 import collections,datetime,json,os,pathlib,queue,re,threading,time,urllib.request
 import push_quality
+from stablecoins import spread_threshold,dex_drop_threshold,dex_spread_reached
 from runtime_paths import STATE_ROOT
 ROOT=pathlib.Path(__file__).resolve().parent
 SECRET=STATE_ROOT/'pushplus.local.json'
@@ -50,8 +51,8 @@ def qualifies(a):
     if a.get('type') in push_quality.TYPES:
         if not a.get('push_liquidity_verified') or a.get('push_pool_liquidity',0)<50000 or not -5<=time.time()-a.get('push_pool_observed_at',0)<=90:return False
     if a.get('type')=='arb_candidate':return bool(a.get('positive_quote_rechecked') and a.get('buffered_net_usdt',0)>0 and 0<=time.time()-a.get('observed_at',0)<=90)
-    spread=not a.get('quarantine_reason') and a.get('type')=='indicative_spread' and a.get('spread_identity')=='verified' and a.get('indicative_spread_percent',0)>25
-    crash=a.get('type') in ('cex_crash','multi_pool_price_drop') and a.get('drop_percent',0)>=25
+    spread=not a.get('quarantine_reason') and a.get('type')=='indicative_spread' and a.get('spread_identity')=='verified' and dex_spread_reached(a)
+    crash=a.get('type') in ('cex_crash','multi_pool_price_drop') and a.get('drop_percent',0)>=dex_drop_threshold(a)
     extreme=a.get('type')=='extreme_spread' and a.get('indicative_spread_percent',0)>300
     return spread or crash or extreme
 
@@ -185,7 +186,7 @@ def send_market(a):
         else:
             current=review.get('current_reference_spread_percent')
             lines.append(f"最新盘口参考价差：{current if current is not None else '未取得'}%")
-            if current is not None and current<20:lines.append('当前价差已低于20%，已不符合跨平台提醒阈值')
+            if current is not None and current<spread_threshold(a,cross=True):lines.append('当前价差已低于提醒阈值，已不符合跨平台提醒条件')
             for row in review.get('amounts',[]):
                 lines.append(f"{row['input_usdt']} USDT盘口测算：{row.get('book_net_before_transfer_usdt','未取得')}（转账前预算差额）")
         lines.extend(review.get('errors',[]))
