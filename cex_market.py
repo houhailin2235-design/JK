@@ -1,5 +1,5 @@
 import concurrent.futures,time,json,pathlib,math
-from asset_filter import excluded,update_okx
+from asset_filter import excluded,update_okx,update_gate_leveraged
 from stablecoins import is_stablecoin,detector_config
 URLS={
  'Binance':'https://data-api.binance.vision/api/v3/ticker/24hr',
@@ -11,6 +11,7 @@ BITGET_ACTIVE=None
 
 def normalize(venue,data,now):
     if venue=='KuCoin':return []
+    if venue=='Gate':update_gate_leveraged(data)
     active=None
     registry=pathlib.Path(__file__).resolve().parent/'data'/({'Binance':'binance','Gate':'gate'}.get(venue,'none')+'.json')
     if registry.exists():
