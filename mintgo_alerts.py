@@ -37,24 +37,19 @@ FOLLOW_REASONS={
     'read_only_mode':'本地签名未开启，仅完成只读模拟',
     'chain_not_caught_up':'目标钱包交易扫描正在追赶区块，可能延迟发现 Mint'
 }
-EXPLORERS={
-    'ethereum':'https://etherscan.io','base':'https://basescan.org',
-    'bsc':'https://bscscan.com','ink':'https://explorer.inkonchain.com',
-    'robinhood':'https://robinhoodchain.blockscout.com','elysium':'https://elysium.kinetiq.xyz/explorer',
-}
-
 def follow_details(body, chain):
     source=body.get('sourceWallet')
-    tx=body.get('sourceTransactionHash')
     if not isinstance(source,str) or not re.fullmatch(r'0x[0-9a-fA-F]{40}',source):
         return ''
     parts=[]
     official=body.get('officialMintPage')
-    if isinstance(official,str) and len(official)<=300 and not any(c.isspace() or ord(c)<32 for c in official):
+    project=body.get('collectionProjectPage')
+    page=official or project
+    if isinstance(page,str) and len(page)<=300 and not any(c.isspace() or ord(c)<32 for c in page):
         try:
-            parsed=urlsplit(official)
+            parsed=urlsplit(page)
             if parsed.scheme=='https' and parsed.hostname and not parsed.username and not parsed.password:
-                parts.append(f'官方 Mint 页面：{official}')
+                parts.append(('官方 Mint 页面：' if official else '项目链接（合集元数据）：')+page)
         except ValueError:
             pass
     minted=body.get('sourceMintedAt')
@@ -79,8 +74,6 @@ def follow_details(body, chain):
         symbol={'bsc':'BNB','elysium':'HYPE'}.get(chain,'ETH')
         parts.append(f'目标交易附带金额：{payment_text(native_value,symbol,18,False)}')
     parts.append(f'目标钱包：{source}')
-    if isinstance(tx,str) and re.fullmatch(r'0x[0-9a-fA-F]{64}',tx):
-        parts.append(f'目标 Mint 交易：{EXPLORERS[chain]}/tx/{tx}')
     return '\n'+'\n'.join(parts)
 
 def accept(body):

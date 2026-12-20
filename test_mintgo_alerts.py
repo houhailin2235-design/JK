@@ -30,7 +30,10 @@ class MintGoAlertsTest(unittest.TestCase):
         self.assertNotIn('官方 Mint 页面',text)
         event['officialMintPage']='https://octopia.fun/'
         self.assertIn('官方 Mint 页面：https://octopia.fun/',mintgo_alerts.follow_details(event,'ink'))
-        self.assertIn('https://explorer.inkonchain.com/tx/',text)
+        self.assertNotIn('目标 Mint 交易',text)
+        event.pop('officialMintPage')
+        event['collectionProjectPage']='https://example.org/collection'
+        self.assertIn('项目链接（合集元数据）：https://example.org/collection',mintgo_alerts.follow_details(event,'ink'))
 
     def test_follow_blocked_retry_until_provider_accepts(self):
         with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send',side_effect=[RuntimeError('network'),None]) as send:
