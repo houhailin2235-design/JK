@@ -22,7 +22,8 @@ FOLLOW_REASONS={
     'unsupported_contract_needs_review':'已发现目标钱包 Mint，但该合约入口尚未适配，暂未执行自动跟随；这不代表已确认收费或存在资格限制',
     'paid_mint':'当前 Mint 需要支付费用',
     'free_price_unverified':'无法确认当前 Mint 免费',
-    'holder_or_allowlist_required':'需要持币、白名单或其他资格',
+    'holder_or_allowlist_required':'目标交易走资格入口，未确认我们的钱包符合条件',
+    'free_batch_exceeds_allowed_quantity':'合约规定的免费批量超过本次可跟数量，未签名',
     'over_gas_budget':'预计 Gas 将超过每钱包每链本次累计 1 美元上限',
     'wallet_gas_budget_exhausted':'该钱包该链本次 Gas 预算已耗尽',
     'simulation_failed':'当前钱包的交易模拟或条件核对未通过，未签名；尚不能据此认定有白名单或持币限制',
@@ -149,6 +150,10 @@ def accept(body):
         details=follow_details(body,chain)
         text=(f'项目：{name}{details}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}'
         text+='\n跟打状态：正在核对，结果待确认' if tracking else f'\n原因：{FOLLOW_REASONS[reason]}'
+        entry=body.get('sourceMintEntry')
+        if not tracking and reason=='holder_or_allowlist_required' and isinstance(entry,str):
+            label={'signed':'签名 Mint，需要取得我们钱包自己的有效签名','allowlist':'白名单 Mint，需要我们钱包自己的证明','token_gated':'持币 Mint，需要我们钱包满足持币条件'}.get(entry)
+            if label:text+=f'\n目标入口：{label}'
         if 'totalWallets' in body:
             total=body.get('totalWallets');success=body.get('successWallets');failed=body.get('failedWallets')
             if type(total) is not int or not 1<=total<=100 or success!=0 or failed!=total:raise ValueError('Invalid blocked summary')
