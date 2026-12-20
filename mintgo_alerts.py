@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 """Authenticated MintGo notification relay; no wallet secrets or trading code."""
 import json,re,time,threading,unicodedata
 from runtime_paths import STATE_ROOT
@@ -34,6 +35,37 @@ FOLLOW_REASONS={
     'read_only_mode':'本地签名未开启，仅完成只读模拟',
     'chain_not_caught_up':'目标钱包交易扫描正在追赶区块，可能延迟发现 Mint'
 }
+EXPLORERS={
+    'ethereum':'https://etherscan.io','base':'https://basescan.org',
+    'bsc':'https://bscscan.com','ink':'https://explorer.inkonchain.com',
+    'robinhood':'https://robinhoodchain.blockscout.com','elysium':'https://elysium.kinetiq.xyz/explorer',
+}
+
+def follow_details(body, chain, contract):
+    source=body.get('sourceWallet')
+    tx=body.get('sourceTransactionHash')
+    if not isinstance(source,str) or not re.fullmatch(r'0x[0-9a-fA-F]{40}',source):
+        return ''
+    parts=[f'目标钱包：{source}']
+    minted=body.get('sourceMintedAt')
+    now=int(time.time())
+    if type(minted) is int and 0<minted<=now:
+        when=datetime.fromtimestamp(minted,timezone(timedelta(hours=8)))
+        elapsed=now-minted
+        age=f'{elapsed//3600} 小时 {elapsed%3600//60} 分钟' if elapsed>=3600 else f'{elapsed//60} 分 {elapsed%60} 秒' if elapsed>=60 else f'{elapsed} 秒'
+        parts.append(f'目标 Mint 时间：{when:%Y-%m-%d %H:%M:%S}（北京时间，距推送 {age}）')
+    quantity,received=body.get('sourceMintQuantity'),body.get('sourceWalletMintQuantity')
+    if all(isinstance(v,str) and re.fullmatch(r'[0-9]{1,78}',v) for v in (quantity,received)):
+        if quantity==received:
+            parts.append(f'目标钱包本笔 Mint：{received} 个')
+        else:
+            parts.append(f'本笔共铸造 {quantity} 个，目标钱包收到 {received} 个')
+    if int(contract,16):
+        parts.append(f'项目链接：{EXPLORERS[chain]}/address/{contract}')
+    if isinstance(tx,str) and re.fullmatch(r'0x[0-9a-fA-F]{64}',tx):
+        parts.append(f'目标 Mint 交易：{EXPLORERS[chain]}/tx/{tx}')
+    return '\n'+'\n'.join(parts)
+
 def accept(body):
     if not isinstance(body,dict) or body.get('type') not in ('mint_confirmed','sale_confirmed','mint_summary','sale_summary','holder_eligible','follow_mint_blocked'):raise ValueError('Invalid notification type')
     chain=body.get('chain');contract=body.get('contract','')
@@ -75,6 +107,7 @@ def accept(body):
             reasons=body.get('reasons',[])
             if not isinstance(reasons,list) or len(reasons)>3 or any(r not in FOLLOW_REASONS for r in reasons):raise ValueError('Invalid summary reasons')
             if reasons:text+='\n原因：'+'；'.join(FOLLOW_REASONS[r] for r in reasons)
+        if not sale:text+=follow_details(body,chain,contract)
         if ids:text+='\nNFT 编号：'+', '.join(ids[:20])+(' 等' if len(ids)>20 else '')
         if hashes:text+='\n成功交易：'+'\n'.join(hashes)
         text+='\n同项目本类结果仅汇总提醒一次。'
@@ -108,8 +141,7 @@ def accept(body):
             total=body.get('totalWallets');success=body.get('successWallets');failed=body.get('failedWallets')
             if type(total) is not int or not 1<=total<=100 or success!=0 or failed!=total:raise ValueError('Invalid blocked summary')
             text+=f'\n{total} 个钱包：成功 0 个，失败或未执行 {failed} 个'
-        if source:text+=f'\n目标钱包：{source}'
-        if tx:text+=f'\n目标 Mint 交易：{tx}'
+        text+=follow_details(body,chain,contract)
         if wallet:text+=f'\n本地钱包：{wallet}'
         text+='\n跟随规则：仅免费、每钱包每链本次总 Gas≤1美元；不要求30人或合约限每钱包1个。'
     else:

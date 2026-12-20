@@ -19,6 +19,17 @@ class MintGoAlertsTest(unittest.TestCase):
                 self.assertEqual(text.splitlines()[0],'项目：'+expected)
                 self.assertIn('NFT 合约：'+event['contract'],text)
                 self.assertIn('原因：'+mintgo_alerts.FOLLOW_REASONS['simulation_failed'],text)
+    def test_follow_details_use_block_time_and_show_batch_recipient_counts(self):
+        event=self.event()
+        event.update(sourceWallet=event['wallet'],sourceTransactionHash=event['transactionHash'],
+                     sourceMintedAt=1797757500,sourceMintQuantity='60',sourceWalletMintQuantity='2')
+        with patch.object(mintgo_alerts.time,'time',return_value=1797757595):
+            text=mintgo_alerts.follow_details(event,'ink',event['contract'])
+        self.assertIn('北京时间，距推送 1 分 35 秒',text)
+        self.assertIn('本笔共铸造 60 个，目标钱包收到 2 个',text)
+        self.assertIn('https://explorer.inkonchain.com/address/',text)
+        self.assertIn('https://explorer.inkonchain.com/tx/',text)
+
     def test_follow_blocked_retry_until_provider_accepts(self):
         with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send',side_effect=[RuntimeError('network'),None]) as send:
             event=self.event();event.update(type='follow_mint_blocked',chain='ink',reason='over_gas_budget');event.pop('transactionHash');event.pop('tokenId')
