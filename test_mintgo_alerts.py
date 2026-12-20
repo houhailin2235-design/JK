@@ -24,10 +24,10 @@ class MintGoAlertsTest(unittest.TestCase):
         event.update(sourceWallet=event['wallet'],sourceTransactionHash=event['transactionHash'],
                      sourceMintedAt=1797757500,sourceMintQuantity='60',sourceWalletMintQuantity='2')
         with patch.object(mintgo_alerts.time,'time',return_value=1797757595):
-            text=mintgo_alerts.follow_details(event,'ink',event['contract'])
+            text=mintgo_alerts.follow_details(event,'ink')
         self.assertIn('北京时间，距推送 1 分 35 秒',text)
         self.assertIn('本笔共铸造 60 个，目标钱包收到 2 个',text)
-        self.assertIn('https://explorer.inkonchain.com/address/',text)
+        self.assertNotIn('项目链接',text)
         self.assertIn('https://explorer.inkonchain.com/tx/',text)
 
     def test_follow_blocked_retry_until_provider_accepts(self):

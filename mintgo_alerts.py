@@ -41,12 +41,12 @@ EXPLORERS={
     'robinhood':'https://robinhoodchain.blockscout.com','elysium':'https://elysium.kinetiq.xyz/explorer',
 }
 
-def follow_details(body, chain, contract):
+def follow_details(body, chain):
     source=body.get('sourceWallet')
     tx=body.get('sourceTransactionHash')
     if not isinstance(source,str) or not re.fullmatch(r'0x[0-9a-fA-F]{40}',source):
         return ''
-    parts=[f'目标钱包：{source}']
+    parts=[]
     minted=body.get('sourceMintedAt')
     now=int(time.time())
     if type(minted) is int and 0<minted<=now:
@@ -60,8 +60,7 @@ def follow_details(body, chain, contract):
             parts.append(f'目标钱包本笔 Mint：{received} 个')
         else:
             parts.append(f'本笔共铸造 {quantity} 个，目标钱包收到 {received} 个')
-    if int(contract,16):
-        parts.append(f'项目链接：{EXPLORERS[chain]}/address/{contract}')
+    parts.append(f'目标钱包：{source}')
     if isinstance(tx,str) and re.fullmatch(r'0x[0-9a-fA-F]{64}',tx):
         parts.append(f'目标 Mint 交易：{EXPLORERS[chain]}/tx/{tx}')
     return '\n'+'\n'.join(parts)
@@ -83,7 +82,8 @@ def accept(body):
             if type(value) is not int or not 0<=value<=1000000:raise ValueError('Invalid summary count')
             return value
         title='MintGo：卖出结果汇总' if sale else 'MintGo：Mint 结果汇总'
-        text=f'项目：{name}\n链：{chain}\nNFT 合约：{contract}'
+        details=follow_details(body,chain) if not sale else ''
+        text=f'项目：{name}{details}\n链：{chain}\nNFT 合约：{contract}'
         if sale:
             sold=count('soldQuantity');failed=count('failedTransactions');remaining=count('remainingQuantity');pending=count('pendingTransactions')
             amount=body.get('netPaymentWei','');symbol=body.get('paymentSymbol','')
@@ -107,7 +107,6 @@ def accept(body):
             reasons=body.get('reasons',[])
             if not isinstance(reasons,list) or len(reasons)>3 or any(r not in FOLLOW_REASONS for r in reasons):raise ValueError('Invalid summary reasons')
             if reasons:text+='\n原因：'+'；'.join(FOLLOW_REASONS[r] for r in reasons)
-        if not sale:text+=follow_details(body,chain,contract)
         if ids:text+='\nNFT 编号：'+', '.join(ids[:20])+(' 等' if len(ids)>20 else '')
         if hashes:text+='\n成功交易：'+'\n'.join(hashes)
         text+='\n同项目本类结果仅汇总提醒一次。'
@@ -136,12 +135,12 @@ def accept(body):
         name=body.get('projectName','')
         name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
         name=' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in name).split())[:80] or '名称未知'
-        text=(f'项目：{name}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}\n原因：{FOLLOW_REASONS[reason]}'
+        details=follow_details(body,chain)
+        text=(f'项目：{name}{details}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}\n原因：{FOLLOW_REASONS[reason]}'
         if 'totalWallets' in body:
             total=body.get('totalWallets');success=body.get('successWallets');failed=body.get('failedWallets')
             if type(total) is not int or not 1<=total<=100 or success!=0 or failed!=total:raise ValueError('Invalid blocked summary')
             text+=f'\n{total} 个钱包：成功 0 个，失败或未执行 {failed} 个'
-        text+=follow_details(body,chain,contract)
         if wallet:text+=f'\n本地钱包：{wallet}'
         text+='\n跟随规则：仅免费、每钱包每链本次总 Gas≤1美元；不要求30人或合约限每钱包1个。'
     else:
