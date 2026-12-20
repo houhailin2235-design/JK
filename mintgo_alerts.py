@@ -4,7 +4,7 @@ from runtime_paths import STATE_ROOT
 import wechat_push
 LOCK=threading.Lock()
 STATE=STATE_ROOT/'mintgo-notifications.json'
-CHAINS={'ethereum','base','elysium','robinhood','bsc'}
+CHAINS={'ethereum','base','elysium','robinhood','bsc','ink'}
 def payment_text(amount,symbol,decimals=18,positive=True):
     if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or symbol not in ('WBNB','WETH','WHYPE','BNB','ETH','HYPE','USDG') or type(decimals) is not int or not 0<=decimals<=36 or (positive and int(amount)<=0):raise ValueError('Invalid sale payment')
     whole,fraction=divmod(int(amount),10**decimals)

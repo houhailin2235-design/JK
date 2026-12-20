@@ -21,7 +21,7 @@ class MintGoAlertsTest(unittest.TestCase):
                 self.assertIn('原因：'+mintgo_alerts.FOLLOW_REASONS['simulation_failed'],text)
     def test_follow_blocked_retry_until_provider_accepts(self):
         with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send',side_effect=[RuntimeError('network'),None]) as send:
-            event=self.event();event.update(type='follow_mint_blocked',reason='over_gas_budget');event.pop('transactionHash');event.pop('tokenId')
+            event=self.event();event.update(type='follow_mint_blocked',chain='ink',reason='over_gas_budget');event.pop('transactionHash');event.pop('tokenId')
             self.assertFalse(mintgo_alerts.accept(event)['accepted'])
             state=__import__('json').loads(mintgo_alerts.STATE.read_text());next(iter(state.values()))['at']-=61;mintgo_alerts.STATE.write_text(__import__('json').dumps(state))
             self.assertTrue(mintgo_alerts.accept(event)['accepted']);self.assertTrue(mintgo_alerts.accept(event)['duplicate']);self.assertEqual(send.call_count,2)
