@@ -140,12 +140,14 @@ def accept(body):
         reason=body.get('reason');wallet=body.get('wallet','');source=body.get('sourceWallet','');tx=body.get('sourceTransactionHash','')
         if reason not in FOLLOW_REASONS or (wallet and not re.fullmatch(r'0x[0-9a-fA-F]{40}',wallet)) or (source and not re.fullmatch(r'0x[0-9a-fA-F]{40}',source)) or (tx and not re.fullmatch(r'0x[0-9a-fA-F]{64}',tx)):raise ValueError('Invalid follow notification')
         key='follow:'+chain+':'+contract.lower()+':'+reason+':'+(wallet.lower() or 'project')
-        title='MintGo：目标钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：跟随 Mint 未执行提醒'
+        tracking=body.get('followStatusPending') is True
+        title='MintGo：目标钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：发现目标钱包 Mint' if tracking else 'MintGo：跟随 Mint 未执行提醒'
         name=body.get('projectName','')
         name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
         name=' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in name).split())[:80] or '名称未知'
         details=follow_details(body,chain)
-        text=(f'项目：{name}{details}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}\n原因：{FOLLOW_REASONS[reason]}'
+        text=(f'项目：{name}{details}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}'
+        text+='\n跟打状态：正在核对，结果待确认' if tracking else f'\n原因：{FOLLOW_REASONS[reason]}'
         if 'totalWallets' in body:
             total=body.get('totalWallets');success=body.get('successWallets');failed=body.get('failedWallets')
             if type(total) is not int or not 1<=total<=100 or success!=0 or failed!=total:raise ValueError('Invalid blocked summary')
