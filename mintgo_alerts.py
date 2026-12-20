@@ -141,6 +141,7 @@ def accept(body):
         if reason not in FOLLOW_REASONS or (wallet and not re.fullmatch(r'0x[0-9a-fA-F]{40}',wallet)) or (source and not re.fullmatch(r'0x[0-9a-fA-F]{40}',source)) or (tx and not re.fullmatch(r'0x[0-9a-fA-F]{64}',tx)):raise ValueError('Invalid follow notification')
         key='follow:'+chain+':'+contract.lower()+':'+reason+':'+(wallet.lower() or 'project')
         tracking=body.get('followStatusPending') is True
+        if tracking:key+=':discovery'
         title='MintGo：目标钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：发现目标钱包 Mint' if tracking else 'MintGo：跟随 Mint 未执行提醒'
         name=body.get('projectName','')
         name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
