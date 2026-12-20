@@ -70,6 +70,14 @@ def follow_details(body, chain):
             parts.append(f'目标钱包本笔 Mint：{received} 个')
         else:
             parts.append(f'本笔共铸造 {quantity} 个，目标钱包收到 {received} 个')
+    entry=body.get('sourceMintEntry')
+    labels={'public':'SeaDrop 公开 Mint','signed':'SeaDrop 签名 Mint','allowlist':'SeaDrop 白名单 Mint','token_gated':'SeaDrop 持币 Mint'}
+    if isinstance(entry,str) and entry in labels:
+        parts.append(f'目标入口：{labels[entry]}')
+    native_value=body.get('sourceMintValueWei')
+    if isinstance(native_value,str) and re.fullmatch(r'[0-9]{1,78}',native_value):
+        symbol={'bsc':'BNB','elysium':'HYPE'}.get(chain,'ETH')
+        parts.append(f'目标交易附带金额：{payment_text(native_value,symbol,18,False)}')
     parts.append(f'目标钱包：{source}')
     if isinstance(tx,str) and re.fullmatch(r'0x[0-9a-fA-F]{64}',tx):
         parts.append(f'目标 Mint 交易：{EXPLORERS[chain]}/tx/{tx}')
@@ -153,7 +161,7 @@ def accept(body):
         entry=body.get('sourceMintEntry')
         if not tracking and reason=='holder_or_allowlist_required' and isinstance(entry,str):
             label={'signed':'签名 Mint，需要取得我们钱包自己的有效签名','allowlist':'白名单 Mint，需要我们钱包自己的证明','token_gated':'持币 Mint，需要我们钱包满足持币条件'}.get(entry)
-            if label:text+=f'\n目标入口：{label}'
+            if label:text+=f'\n资格说明：{label}'
         if 'totalWallets' in body:
             total=body.get('totalWallets');success=body.get('successWallets');failed=body.get('failedWallets')
             if type(total) is not int or not 1<=total<=100 or success!=0 or failed!=total:raise ValueError('Invalid blocked summary')
