@@ -27,7 +27,9 @@ class MintGoAlertsTest(unittest.TestCase):
             text=mintgo_alerts.follow_details(event,'ink')
         self.assertIn('北京时间，距推送 1 分 35 秒',text)
         self.assertIn('本笔共铸造 60 个，目标钱包收到 2 个',text)
-        self.assertNotIn('项目链接',text)
+        self.assertNotIn('官方 Mint 页面',text)
+        event['officialMintPage']='https://octopia.fun/'
+        self.assertIn('官方 Mint 页面：https://octopia.fun/',mintgo_alerts.follow_details(event,'ink'))
         self.assertIn('https://explorer.inkonchain.com/tx/',text)
 
     def test_follow_blocked_retry_until_provider_accepts(self):

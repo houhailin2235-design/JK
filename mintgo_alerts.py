@@ -1,3 +1,4 @@
+from urllib.parse import urlsplit
 from datetime import datetime, timedelta, timezone
 """Authenticated MintGo notification relay; no wallet secrets or trading code."""
 import json,re,time,threading,unicodedata
@@ -47,6 +48,14 @@ def follow_details(body, chain):
     if not isinstance(source,str) or not re.fullmatch(r'0x[0-9a-fA-F]{40}',source):
         return ''
     parts=[]
+    official=body.get('officialMintPage')
+    if isinstance(official,str) and len(official)<=300 and not any(c.isspace() or ord(c)<32 for c in official):
+        try:
+            parsed=urlsplit(official)
+            if parsed.scheme=='https' and parsed.hostname and not parsed.username and not parsed.password:
+                parts.append(f'官方 Mint 页面：{official}')
+        except ValueError:
+            pass
     minted=body.get('sourceMintedAt')
     now=int(time.time())
     if type(minted) is int and 0<minted<=now:
