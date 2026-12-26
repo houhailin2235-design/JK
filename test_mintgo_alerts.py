@@ -3,6 +3,21 @@ from pathlib import Path
 from unittest.mock import patch
 import mintgo_alerts
 class MintGoAlertsTest(unittest.TestCase):
+    def test_manual_preview_distinguishes_reverts_and_unbroadcast_review_without_sending(self):
+        event=self.event();event.update(type='manual_mint_summary',chain='ink',projectName='The Holding Company',totalWallets=10,successWallets=0,failedWallets=9,pendingWallets=0,needsReviewWallets=1,revertedWallets=9,notExecutedWallets=0,submittedWallets=9,mintedQuantity=0,tokenIds=[],transactionHashes=[],reasons=['transaction_reverted','execution_record_requires_review','supply_exhausted'],freeTerms={'priceWei':'0','walletLimit':1,'sharedSlots':True,'openEach':1,'secondsEach':3,'openNow':0,'minted':3333,'maxSupply':3333,'soldOut':True})
+        with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'send') as send:
+            result=mintgo_alerts.accept(event,dry_run=True);text=result['content']
+            self.assertIn('0/10个钱包已到账',result['title']);self.assertIn('已提交但回滚：9',text);self.assertIn('程序记录待核对：1',text);self.assertIn('全网每3秒开放1个公共名额',text);self.assertIn('3333/3333',text);self.assertIn('失败Gas已消耗',text);self.assertIn('本次通知核对时间',text)
+            send.assert_not_called();self.assertFalse(mintgo_alerts.STATE.exists())
+            with self.assertRaises(ValueError):mintgo_alerts.accept({**event,'needsReviewWallets':0},dry_run=True)
+            with self.assertRaises(ValueError):mintgo_alerts.accept({**event,'freeTerms':{**event['freeTerms'],'soldOut':False}},dry_run=True)
+
+    def test_unknown_execution_is_not_reported_as_ten_unsubmitted_wallets(self):
+        event=self.event();event.update(type='follow_mint_blocked',reason='execution_failed',totalWallets=10,successWallets=0,failedWallets=10)
+        preview=mintgo_alerts.accept(event,dry_run=True)
+        self.assertIn('跟随状态待核对',preview['title']);self.assertIn('提交或回执状态待核对',preview['content']);self.assertNotIn('本次未执行10',preview['content'])
+        event['reason']='free_slots_busy';preview=mintgo_alerts.accept(event,dry_run=True)
+        self.assertIn('尚未提交 Mint',preview['title']);self.assertIn('不是链上失败',preview['content']);self.assertIn('目标交易金额为0，不等于我方随时有免费名额',preview['content'])
     def test_precise_free_mint_reasons_are_accepted_and_rendered(self):
         for reason in ('free_slots_busy','price_feed_unavailable','simulation_service_unavailable','unsafe_free_mint','contract_code_changed'):
             with self.subTest(reason=reason),tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'settings',return_value={'enabled':True}),patch.object(mintgo_alerts.wechat_push,'send') as send:

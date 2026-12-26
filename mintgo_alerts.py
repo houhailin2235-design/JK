@@ -12,6 +12,9 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'transaction_reverted':'交易已广播并在链上回滚，没有领到NFT；失败交易仍消耗Gas，具体合约错误需交易追踪确认',
+    'execution_record_requires_review':'执行记录需要核对；若仅预留且无交易哈希，不能算作已广播，更不能算作到账',
+    'supply_exhausted':'已核对项目供应量达到上限，目前没有可领名额',
     'free_slots_busy':'当前免费名额或可用槽位暂时不足，未签名；后续扫描会重新检查',
     'price_feed_unavailable':'原生币美元报价暂不可用或已过期；为保持累计1美元Gas上限暂停执行，报价恢复后继续',
     'simulation_service_unavailable':'只读交易模拟节点暂不可用，未签名，恢复后继续',
@@ -76,13 +79,24 @@ def follow_details(body, chain):
     parts.append(f'目标钱包：{source}')
     return '\n'+'\n'.join(parts)
 
-def accept(body):
-    if not isinstance(body,dict) or body.get('type') not in ('mint_confirmed','sale_confirmed','mint_summary','sale_summary','holder_eligible','follow_mint_blocked'):raise ValueError('Invalid notification type')
+def free_terms_text(body):
+    terms=body.get('freeTerms')
+    if terms is None:return ''
+    if not isinstance(terms,dict) or terms.get('priceWei')!='0' or terms.get('walletLimit')!=1 or terms.get('sharedSlots') is not True:raise ValueError('Invalid free terms')
+    for key in ('openEach','secondsEach','openNow','minted','maxSupply'):
+        if type(terms.get(key)) is not int or not 0<=terms[key]<=1000000000:raise ValueError('Invalid free terms count')
+    if terms['secondsEach']<1 or terms['maxSupply']<1 or terms['minted']>terms['maxSupply'] or type(terms.get('soldOut')) is not bool or terms['soldOut']!=(terms['minted']==terms['maxSupply']):raise ValueError('Inconsistent free terms')
+    text=f"\n免费条件：每钱包限领1个，NFT价格为0，Gas另计\n名额规则：全网每{terms['secondsEach']}秒开放{terms['openEach']}个公共名额，需要竞争；不是每个钱包随时可领"
+    text+=f"\n当前供应：{terms['minted']}/{terms['maxSupply']}；"+('已满额，没有可领名额' if terms['soldOut'] else f"当前开放{terms['openNow']}个名额")
+    return text
+
+def accept(body,dry_run=False):
+    if not isinstance(body,dict) or body.get('type') not in ('mint_confirmed','sale_confirmed','mint_summary','manual_mint_summary','sale_summary','holder_eligible','follow_mint_blocked'):raise ValueError('Invalid notification type')
     chain=body.get('chain');contract=body.get('contract','')
     if chain not in CHAINS or not re.fullmatch(r'0x[0-9a-fA-F]{40}',contract):raise ValueError('Invalid chain or contract')
     if not isinstance(body.get('observedAt'),(int,float)) or not 0<=time.time()-body['observedAt']<=300:raise ValueError('Stale notification')
-    if body['type'] in ('mint_summary','sale_summary'):
-        sale=body['type']=='sale_summary';key=chain+(':sale-summary:' if sale else ':mint-summary:')+contract.lower()
+    if body['type'] in ('mint_summary','manual_mint_summary','sale_summary'):
+        sale=body['type']=='sale_summary';manual=body['type']=='manual_mint_summary';key=chain+(':sale-summary:' if sale else ':manual-mint-summary:' if manual else ':mint-summary:')+contract.lower()
         name=body.get('projectName','');name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
         name=' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in name).split())[:80] or '名称未知'
         ids=body.get('tokenIds',[]);hashes=body.get('transactionHashes',[])
@@ -108,16 +122,29 @@ def accept(body):
             if pending:text+=f'\n待确认或核对：{pending} 笔'
             text+=f'\n合计到账：{value}（已扣市场费用，未扣 Gas）'
         else:
-            total=count('totalWallets');success=count('successWallets');failed=count('failedWallets');pending=count('pendingWallets');quantity=count('mintedQuantity')
-            if not 1<=total<=100 or success+failed+pending!=total or quantity<success:raise ValueError('Inconsistent wallet summary')
+            total=count('totalWallets');success=count('successWallets');failed=count('failedWallets');pending=count('pendingWallets');quantity=count('mintedQuantity');review=count('needsReviewWallets')
+            if not 1<=total<=100 or success+failed+pending+review!=total or quantity<success:raise ValueError('Inconsistent wallet summary')
+            title=f'MintGo：{"免费领取" if manual else "Mint"}结果（{success}/{total}个钱包已到账）'
+            text+=f'\n我方结果：已确认到账 {quantity} 个 NFT；{success}/{total} 个钱包成功'
             text+=f'\n{total} 个钱包：成功 {success} 个，失败或未执行 {failed} 个'
             if pending:text+=f'，待确认或核对 {pending} 个'
+            if review:text+=f'\n程序记录待核对：{review} 个钱包（不计成功、不计链上待确认）'
+            unbroadcast=count('unbroadcastReviewWallets')
+            if unbroadcast>review:raise ValueError('Invalid unbroadcast review count')
+            if unbroadcast:text+=f'\n仅预留、无交易哈希：{unbroadcast} 个钱包；未记录广播，需要核对程序中断原因'
             text+=f'\n合计成功 Mint：{quantity} 个 NFT'
             reverted=count('revertedWallets');not_executed=count('notExecutedWallets')
             if reverted or not_executed:text+=f'\n未成功明细：链上失败 {reverted} 个钱包，未执行 {not_executed} 个钱包'
+            if reverted:text+=f'\n已提交但回滚：{reverted} 个钱包；没有到账，失败Gas已消耗'
+            if not_executed:text+=f'\n尚未执行：{not_executed} 个钱包；不算作链上失败'
+            if 'submittedWallets' in body:
+                submitted=count('submittedWallets')
+                if submitted>total:raise ValueError('Invalid submitted wallet count')
+                text+=f'\n已广播交易的钱包：{submitted}/{total}'
+            text+=free_terms_text(body)
             reasons=body.get('reasons',[])
             if not isinstance(reasons,list) or len(reasons)>3 or any(r not in FOLLOW_REASONS for r in reasons):raise ValueError('Invalid summary reasons')
-            if reasons:text+='\n原因：'+'；'.join(FOLLOW_REASONS[r] for r in reasons)
+            if reasons:text+='\n失败或未完成原因：'+'；'.join(FOLLOW_REASONS[r] for r in reasons)
         if ids:text+='\nNFT 编号：'+', '.join(ids[:20])+(' 等' if len(ids)>20 else '')
         if hashes:text+='\n成功交易：'+'\n'.join(hashes)
         text+='\n同项目本类结果仅汇总提醒一次。'
@@ -144,13 +171,17 @@ def accept(body):
         key='follow:'+chain+':'+contract.lower()+':'+reason+':'+(wallet.lower() or 'project')
         tracking=body.get('followStatusPending') is True
         if tracking:key+=':discovery'
-        title='MintGo：目标钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：发现目标钱包 Mint' if tracking else 'MintGo：跟随 Mint 未执行提醒'
+        uncertain=reason in ('execution_failed','wallet_pending_or_requires_review','monitor_rpc_unavailable','chain_not_caught_up')
+        title='MintGo：目标钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：发现目标钱包 Mint（我方结果待确认）' if tracking else 'MintGo：跟随状态待核对' if uncertain else 'MintGo：尚未提交 Mint'
         name=body.get('projectName','')
         name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
         name=' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in name).split())[:80] or '名称未知'
         details=follow_details(body,chain)
         text=(f'项目：{name}{details}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}'
-        text+='\n跟打状态：正在核对，结果待确认' if tracking else f'\n原因：{FOLLOW_REASONS[reason]}'
+        text+='\n我方状态：仅发现目标交易，跟打结果待确认；没有已核实的到账结果' if tracking else '\n我方状态：提交情况或回执仍待核对，不能视为已领取成功' if uncertain else '\n我方状态：本次未通过执行检查，尚未提交Mint交易'
+        if not tracking:text+=f'\n原因：{FOLLOW_REASONS[reason]}'
+        text+=free_terms_text(body)
+        if not body.get('freeTerms'):text+='\n领取条件：仍需我方审核与模拟；目标交易金额为0，不等于我方随时有免费名额'
         entry=body.get('sourceMintEntry')
         if not tracking and reason=='holder_or_allowlist_required' and isinstance(entry,str):
             label={'signed':'签名 Mint，需要取得我们钱包自己的有效签名','allowlist':'白名单 Mint，需要我们钱包自己的证明','token_gated':'持币 Mint，需要我们钱包满足持币条件'}.get(entry)
@@ -158,9 +189,9 @@ def accept(body):
         if 'totalWallets' in body:
             total=body.get('totalWallets');success=body.get('successWallets');failed=body.get('failedWallets')
             if type(total) is not int or not 1<=total<=100 or success!=0 or failed!=total:raise ValueError('Invalid blocked summary')
-            text+=f'\n{total} 个钱包：成功 0 个，失败或未执行 {failed} 个'
+            text+=f'\n{total} 个钱包：已确认到账0个钱包；其余{total}个提交或回执状态待核对' if uncertain else f'\n{total} 个钱包：成功 0 个，本次未执行 {failed} 个（不是链上失败）'
         if wallet:text+=f'\n本地钱包：{wallet}'
-        text+='\n跟随规则：仅免费、每钱包每链本次总 Gas≤1美元；不要求30人或合约限每钱包1个。'
+        text+='\n执行条件：以钱包资格、当前价格、交易模拟和Gas预算复核为准；推送不代表已提交或已到账。'
     else:
         wallets=body.get('wallets',[])
         if body.get('reviewed') is not True or body.get('free') is not True or body.get('walletLimit')!=1 or body.get('confirmedMinters',0)<30 or not wallets or len(wallets)>100 or any(not re.fullmatch(r'0x[0-9a-fA-F]{40}',w) for w in wallets):raise ValueError('Unverified holder qualification')
@@ -169,6 +200,9 @@ def accept(body):
         key=chain+':holder:'+contract.lower()+':'+gate.lower()+':'+','.join(sorted(w.lower() for w in wallets))
         title='MintGo：持币 Mint 资格提醒'
         text=f'链：{chain}\nNFT 合约：{contract}\n要求持有：{gate}\n符合条件的钱包数：{len(wallets)}\n已核对免费、30人门槛、单钱包限1及Gas预算。\n仅资格提醒，不自动购买代币或发起交易。'
+    checked=datetime.fromtimestamp(body['observedAt'],timezone(timedelta(hours=8)))
+    text+=f'\n本次通知核对时间：{checked:%Y-%m-%d %H:%M:%S}（北京时间）'
+    if dry_run:return {'preview':True,'formatVersion':3,'title':title,'content':text}
     with LOCK:
         state=json.loads(STATE.read_text()) if STATE.exists() else {}
         if key in state:
