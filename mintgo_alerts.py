@@ -12,6 +12,12 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'fee_recipient_not_allowed':'手续费接收地址未获项目允许，未提交交易；此原因不代表项目收费',
+    'incorrect_payment':'交易支付金额与合约要求不一致，未提交交易',
+    'wallet_mint_limit':'该钱包的合约铸造上限已到',
+    'mint_sold_out':'合约回退：当前可铸供应量不足',
+    'payer_not_allowed':'付款钱包未获合约允许',
+    'invalid_mint_proof':'合约要求的资格证明未通过',
     'transaction_reverted':'交易已广播并在链上回滚，没有领到NFT；失败交易仍消耗Gas，具体合约错误需交易追踪确认',
     'execution_record_requires_review':'执行记录需要核对；若仅预留且无交易哈希，不能算作已广播，更不能算作到账',
     'supply_exhausted':'已核对项目供应量达到上限，目前没有可领名额',

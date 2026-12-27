@@ -3,6 +3,13 @@ from pathlib import Path
 from unittest.mock import patch
 import mintgo_alerts
 class MintGoAlertsTest(unittest.TestCase):
+    def test_precise_revert_reasons_are_accepted_and_not_mislabelled_as_free_price(self):
+        for reason in ('fee_recipient_not_allowed','incorrect_payment','wallet_mint_limit','mint_sold_out','payer_not_allowed','invalid_mint_proof'):
+            event=self.event();event.update(type='follow_mint_blocked',reason=reason,projectName='SeaDrop Test')
+            with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'):
+                result=mintgo_alerts.accept(event,dry_run=True)
+                self.assertIn(mintgo_alerts.FOLLOW_REASONS[reason],result['content'])
+                self.assertNotIn('无法确认当前 Mint 免费',result['content'])
     def test_manual_preview_distinguishes_reverts_and_unbroadcast_review_without_sending(self):
         event=self.event();event.update(type='manual_mint_summary',chain='ink',projectName='The Holding Company',totalWallets=10,successWallets=0,failedWallets=9,pendingWallets=0,needsReviewWallets=1,revertedWallets=9,notExecutedWallets=0,submittedWallets=9,mintedQuantity=0,tokenIds=[],transactionHashes=[],reasons=['transaction_reverted','execution_record_requires_review','supply_exhausted'],freeTerms={'priceWei':'0','walletLimit':1,'sharedSlots':True,'openEach':1,'secondsEach':3,'openNow':0,'minted':3333,'maxSupply':3333,'soldOut':True})
         with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'),patch.object(mintgo_alerts.wechat_push,'send') as send:
