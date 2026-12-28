@@ -12,6 +12,23 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'fallback_source_expired':"目标交易已超过允许跟打的时效，未重新追打旧项目",
+    'fallback_source_not_free_or_direct':"目标交易不是已核实的零金额直接Mint调用，不能自动复制",
+    'fallback_dangerous_selector':"入口属于授权或资产转移等危险调用，自动兜底已拒绝",
+    'fallback_quantity_over_policy':"目标Mint数量超出自动跟随每次1至10个的现有规则",
+    'fallback_dynamic_or_invalid_calldata':"调用数据长度或编码异常，无法作为静态参数模板",
+    'fallback_dynamic_or_proof_parameters':"参数包含动态数据、证明、签名相关字段或不支持类型，不能复制使用",
+    'fallback_abi_entry_missing':"已核实ABI中没有找到唯一匹配入口，无法确认参数含义",
+    'fallback_unsupported_function':"入口不是允许自动尝试的简单Mint或Claim函数",
+    'fallback_noncanonical_calldata':"交易参数无法按已核实ABI完整重编码，拒绝猜测参数结构",
+    'fallback_ambiguous_source_address':"目标钱包地址所在参数含义不明，不能盲目替换",
+    'fallback_verified_abi_unavailable':"参数结构核验服务暂不可用，尚未进入钱包模拟",
+    'fallback_verified_abi_missing':"尚未取得与链上代码匹配的已验证ABI，无法安全识别参数",
+    'fallback_verified_abi_too_large':"已验证ABI响应超出安全读取限制，需要进一步审核",
+    'fallback_verified_abi_mismatch':"ABI来源与当前链、合约或运行代码不一致，未执行",
+    'fallback_proxy_or_mutable_code':"检测到代理、可变执行代码或无法排除的委托调用，需要专项适配",
+    'fallback_rpc_or_evidence_unavailable':"自动兜底读取链上证据失败，尚未进入签名",
+    'fallback_signature_mismatch':"本地签名结果与已模拟交易不一致，已停止广播",
     'gas_abnormal':'预计 Gas 明显高于同链、近期同类 Mint 的正常参考，未提交交易',
     'over_mint_cost_cap':'NFT 本身单价达到或超过 0.05 美元上限（不含 Gas）',
     'legacy_combined_cost_limit':'历史费用限额检查未通过；记录缺少费用拆分标记，不能据此判定NFT收费',
@@ -51,6 +68,12 @@ FOLLOW_REASONS={
 }
 def follow_diagnosis(reason, body):
     """Only label eligibility when the recorded source entry supports it."""
+    if reason.startswith('fallback_'):
+        action='优先查看自动兜底审核记录；不代表没有白名单'
+        if 'abi' in reason:action='先查合约是否公开验证ABI；参数结构核实后程序才能安全模拟'
+        if 'proof' in reason or 'dynamic' in reason:action='先查本钱包的签名或证明及官网领取入口；动态参数需要专项适配'
+        if 'proxy' in reason:action='先审核代理实现和升级规则，不能仅按selector放行'
+        return '\n原因分类：自动兜底未放行\n具体原因：'+FOLLOW_REASONS[reason]+'\n先查什么：'+action
     if reason=='holder_or_allowlist_required':
         entry=body.get('sourceMintEntry');entry=entry if isinstance(entry,str) else None
         detail={
@@ -255,6 +278,8 @@ def accept(body,dry_run=False):
         text+='\n我方状态：仅发现目标交易，跟打结果待确认；没有已核实的到账结果' if tracking else '\n我方状态：提交情况或回执仍待核对，不能视为已领取成功' if uncertain else '\n我方状态：本次未通过执行检查，尚未提交Mint交易'
         if not tracking:text+=f'\n原因：{FOLLOW_REASONS[reason]}'
         if not tracking:text+=follow_diagnosis(reason,body)
+        revert_data=body.get('revertData')
+        if not tracking and isinstance(revert_data,str) and re.fullmatch(r'0x[0-9a-fA-F]{8,138}',revert_data):text+='\n合约回退标识：'+revert_data[:10]+'（不能仅凭未知标识判断白名单）'
         if not tracking and reason=='gas_abnormal':text+=gas_comparison_text(body)
         text+=free_terms_text(body)
         if not body.get('freeTerms'):text+='\n领取条件：仍需我方审核与模拟；目标交易金额为0，不等于我方随时有免费名额'
