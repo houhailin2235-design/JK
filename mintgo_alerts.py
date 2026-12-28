@@ -14,6 +14,7 @@ def payment_text(amount,symbol,decimals=18,positive=True):
 FOLLOW_REASONS={
     'gas_abnormal':'预计 Gas 明显高于同链、近期同类 Mint 的正常参考，未提交交易',
     'over_mint_cost_cap':'NFT 本身单价达到或超过 0.05 美元上限（不含 Gas）',
+    'legacy_combined_cost_limit':'历史费用限额检查未通过；记录缺少费用拆分标记，不能据此判定NFT收费',
     'fee_recipient_not_allowed':'手续费接收地址未获项目允许，未提交交易；此原因不代表项目收费',
     'incorrect_payment':'交易支付金额与合约要求不一致，未提交交易',
     'wallet_mint_limit':'该钱包的合约铸造上限已到',
