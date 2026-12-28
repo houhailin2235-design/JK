@@ -12,6 +12,7 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'free_phase_ended':'合约明确回退：免费阶段已结束（free phase over），本次未提交',
     'fallback_source_expired':"目标交易已超过允许跟打的时效，未重新追打旧项目",
     'fallback_source_not_free_or_direct':"目标交易不是已核实的零金额直接Mint调用，不能自动复制",
     'fallback_dangerous_selector':"入口属于授权或资产转移等危险调用，自动兜底已拒绝",
@@ -242,6 +243,9 @@ def accept(body,dry_run=False):
             if reasons:
                 text+='\n失败或未完成原因：'+'；'.join(FOLLOW_REASONS[r] for r in reasons)
                 for reason in reasons:text+=follow_diagnosis(reason,body)
+            details=body.get('revertDetails',[])
+            if not isinstance(details,list) or len(details)>3 or any(not isinstance(v,str) or len(v)>240 for v in details):raise ValueError('Invalid revert details')
+            for detail in details:text+='\n合约回退：'+' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in unicodedata.normalize('NFKC',detail)).split())
         if ids:text+='\nNFT 编号：'+', '.join(ids[:20])+(' 等' if len(ids)>20 else '')
         if hashes:text+='\n成功交易：'+'\n'.join(hashes)
         text+='\n同项目本类结果仅汇总提醒一次。'
@@ -278,6 +282,8 @@ def accept(body,dry_run=False):
         text+='\n我方状态：仅发现目标交易，跟打结果待确认；没有已核实的到账结果' if tracking else '\n我方状态：提交情况或回执仍待核对，不能视为已领取成功' if uncertain else '\n我方状态：本次未通过执行检查，尚未提交Mint交易'
         if not tracking:text+=f'\n原因：{FOLLOW_REASONS[reason]}'
         if not tracking:text+=follow_diagnosis(reason,body)
+        detail=body.get('revertDetail')
+        if not tracking and isinstance(detail,str) and len(detail)<=240:text+='\n合约回退：'+' '.join(''.join(' ' if unicodedata.category(c) in ('Cc','Cf','Zl','Zp') else c for c in unicodedata.normalize('NFKC',detail)).split())
         revert_data=body.get('revertData')
         if not tracking and isinstance(revert_data,str) and re.fullmatch(r'0x[0-9a-fA-F]{8,138}',revert_data):text+='\n合约回退标识：'+revert_data[:10]+'（不能仅凭未知标识判断白名单）'
         if not tracking and reason=='gas_abnormal':text+=gas_comparison_text(body)
