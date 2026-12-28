@@ -12,6 +12,10 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'fallback_noabi_schema_unknown':'缺少已验证ABI，且入口不在已开放的受限简单Mint格式内；无法确认参数含义',
+    'fallback_noabi_encoding_ambiguous':'无ABI调用的参数长度与允许格式不一致，可能包含动态数据或证明，未签名',
+    'fallback_noabi_dispatch_unverified':'未能在当前运行代码中识别对应Mint入口的明确分派，不能只凭selector尝试',
+    'fallback_noabi_quantity_mismatch':'调用参数中的数量与目标实际收到的NFT数量不一致，未按数量参数盲目复制',
     'free_phase_ended':'合约明确回退：免费阶段已结束（free phase over），本次未提交',
     'fallback_source_expired':"目标交易已超过允许跟打的时效，未重新追打旧项目",
     'fallback_source_not_free_or_direct':"目标交易不是已核实的零金额直接Mint调用，不能自动复制",
@@ -45,7 +49,7 @@ FOLLOW_REASONS={
     'free_slots_busy':'当前免费名额或可用槽位暂时不足，未签名；后续扫描会重新检查',
     'price_feed_unavailable':'原生币美元报价暂不可用或已过期；为保持累计1美元Gas上限暂停执行，报价恢复后继续',
     'simulation_service_unavailable':'只读交易模拟节点暂不可用，未签名，恢复后继续',
-    'unsafe_free_mint':'模拟结果包含额外资产动作或非预期NFT，未签名，需要进一步审核',
+    'unsafe_free_mint':'模拟出现额外资产动作、非预期NFT或未识别事件，未签名，需要进一步审核',
     'contract_code_changed':'合约当前运行代码与已审核版本不一致，未签名，等待重新审核',
     'reservation_capacity_full':'该合约必须先 reserve 预约，再 mint。已铸造数量与已预约数量之和已达供应上限，当前无法新预约；本地钱包无有效预约，直接 mint 会回退。本次未执行预约或 Mint。',
     'configuration_test':'目标钱包跟随提醒接口测试。实际自动运行状态以云端服务为准。',
@@ -74,6 +78,7 @@ def follow_diagnosis(reason, body):
         if 'abi' in reason:action='先查合约是否公开验证ABI；参数结构核实后程序才能安全模拟'
         if 'proof' in reason or 'dynamic' in reason:action='先查本钱包的签名或证明及官网领取入口；动态参数需要专项适配'
         if 'proxy' in reason:action='先审核代理实现和升级规则，不能仅按selector放行'
+        if reason.startswith('fallback_noabi_'):action='简单Mint的免ABI通道已开放；这笔未满足受限规则，先核对调用参数和运行代码，再补适配'
         return '\n原因分类：自动兜底未放行\n具体原因：'+FOLLOW_REASONS[reason]+'\n先查什么：'+action
     if reason=='holder_or_allowlist_required':
         entry=body.get('sourceMintEntry');entry=entry if isinstance(entry,str) else None
