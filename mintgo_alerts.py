@@ -12,6 +12,8 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'gas_abnormal':'预计 Gas 明显高于同链、近期同类 Mint 的正常参考，未提交交易',
+    'over_mint_cost_cap':'NFT 本身单价达到或超过 0.05 美元上限（不含 Gas）',
     'fee_recipient_not_allowed':'手续费接收地址未获项目允许，未提交交易；此原因不代表项目收费',
     'incorrect_payment':'交易支付金额与合约要求不一致，未提交交易',
     'wallet_mint_limit':'该钱包的合约铸造上限已到',
@@ -95,6 +97,23 @@ def free_terms_text(body):
     text=f"\n免费条件：每钱包限领1个，NFT价格为0，Gas另计\n名额规则：全网每{terms['secondsEach']}秒开放{terms['openEach']}个公共名额，需要竞争；不是每个钱包随时可领"
     text+=f"\n当前供应：{terms['minted']}/{terms['maxSupply']}；"+('已满额，没有可领名额' if terms['soldOut'] else f"当前开放{terms['openNow']}个名额")
     return text
+
+def gas_comparison_text(body):
+    info=body.get('gasComparison')
+    if info is None:return ''
+    if not isinstance(info,dict):raise ValueError('Invalid gas comparison')
+    def number(key):
+        value=info.get(key)
+        if not isinstance(value,str) or not re.fullmatch(r'[0-9]{1,30}',value):raise ValueError('Invalid gas comparison amount')
+        return int(value)
+    def money(value):
+        whole,part=divmod(value,1000000)
+        return str(whole)+(('.'+str(part).zfill(6).rstrip('0')) if part else '')+'U'
+    quoted,normal,ratio=number('quotedMaxMicroUsd'),number('normalMaxMicroUsd'),number('ratioBasisPoints')
+    if normal<=0 or type(info.get('quantity')) is not int or not 1<=info['quantity']<=100 or type(info.get('multiplier')) is not int or not 2<=info['multiplier']<=20 or type(info.get('sampleCount')) is not int or not 1<=info['sampleCount']<=512 or info.get('windowMs')!=900000:raise ValueError('Invalid gas comparison reference')
+    whole,part=divmod(ratio,10000);relative=str(whole)+(('.'+str(part).zfill(4).rstrip('0')) if part else '')
+    adjusted='；数量差异已作保守换算' if info.get('quantityAdjusted') is True else ''
+    return f"\nGas预计上界：{money(quoted)}\n同链近15分钟同类Mint参考上界：{money(normal)}（本次{info['quantity']}个{adjusted}）\n相对参考：{relative}倍；拦截阈值：超过{info['multiplier']}倍"
 
 def accept(body,dry_run=False):
     if not isinstance(body,dict) or body.get('type') not in ('mint_confirmed','sale_confirmed','mint_summary','manual_mint_summary','sale_summary','holder_eligible','follow_mint_blocked'):raise ValueError('Invalid notification type')
@@ -186,6 +205,7 @@ def accept(body,dry_run=False):
         text=(f'项目：{name}{details}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}'
         text+='\n我方状态：仅发现目标交易，跟打结果待确认；没有已核实的到账结果' if tracking else '\n我方状态：提交情况或回执仍待核对，不能视为已领取成功' if uncertain else '\n我方状态：本次未通过执行检查，尚未提交Mint交易'
         if not tracking:text+=f'\n原因：{FOLLOW_REASONS[reason]}'
+        if not tracking and reason=='gas_abnormal':text+=gas_comparison_text(body)
         text+=free_terms_text(body)
         if not body.get('freeTerms'):text+='\n领取条件：仍需我方审核与模拟；目标交易金额为0，不等于我方随时有免费名额'
         entry=body.get('sourceMintEntry')

@@ -3,6 +3,13 @@ from pathlib import Path
 from unittest.mock import patch
 import mintgo_alerts
 class MintGoAlertsTest(unittest.TestCase):
+    def test_relative_gas_alert_keeps_reference_quantity_and_price_separate(self):
+        event=self.event();event.update(type='follow_mint_blocked',reason='gas_abnormal',projectName='Gas Test',gasComparison={'quotedMaxMicroUsd':'500000','normalMaxMicroUsd':'50000','ratioBasisPoints':'100000','multiplier':5,'quantity':1,'sampleCount':3,'quantityAdjusted':False,'windowMs':900000})
+        with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'):
+            preview=mintgo_alerts.accept(event,dry_run=True)
+            self.assertIn('0.5U',preview['content']);self.assertIn('0.05U',preview['content']);self.assertIn('10倍',preview['content']);self.assertIn('超过5倍',preview['content'])
+            event['gasComparison']['normalMaxMicroUsd']='bad'
+            with self.assertRaises(ValueError):mintgo_alerts.accept(event,dry_run=True)
     def test_precise_revert_reasons_are_accepted_and_not_mislabelled_as_free_price(self):
         for reason in ('fee_recipient_not_allowed','incorrect_payment','wallet_mint_limit','mint_sold_out','payer_not_allowed','invalid_mint_proof'):
             event=self.event();event.update(type='follow_mint_blocked',reason=reason,projectName='SeaDrop Test')
