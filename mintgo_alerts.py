@@ -12,6 +12,9 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'fallback_calldata_suffix_unrecognized':'调用尾部有无法确认的附加数据，未当作备注删除；需要核对是否为证明、签名或转发参数',
+    'fallback_memo_changes_execution':'带备注与去备注的模拟结果不一致，无法确认备注无实际作用，未签名',
+    'fallback_memo_state_changed':'双模拟期间区块状态变化，本次结果作废，未按不一致状态提交',
     'fallback_noabi_schema_unknown':'缺少已验证ABI，且入口不在已开放的受限简单Mint格式内；无法确认参数含义',
     'fallback_noabi_encoding_ambiguous':'无ABI调用的参数长度与允许格式不一致，可能包含动态数据或证明，未签名',
     'fallback_noabi_dispatch_unverified':'未能在当前运行代码中识别对应Mint入口的明确分派，不能只凭selector尝试',
@@ -79,6 +82,8 @@ def follow_diagnosis(reason, body):
         if 'proof' in reason or 'dynamic' in reason:action='先查本钱包的签名或证明及官网领取入口；动态参数需要专项适配'
         if 'proxy' in reason:action='先审核代理实现和升级规则，不能仅按selector放行'
         if reason.startswith('fallback_noabi_'):action='简单Mint的免ABI通道已开放；这笔未满足受限规则，先核对调用参数和运行代码，再补适配'
+        if reason in ('fallback_calldata_suffix_unrecognized','fallback_memo_changes_execution'):action='先核对尾部数据用途；仅文本备注且双模拟结果一致时才自动剥离'
+        if reason=='fallback_memo_state_changed':action='优先重新读取同一区块状态完成模拟；不是白名单问题'
         return '\n原因分类：自动兜底未放行\n具体原因：'+FOLLOW_REASONS[reason]+'\n先查什么：'+action
     if reason=='holder_or_allowlist_required':
         entry=body.get('sourceMintEntry');entry=entry if isinstance(entry,str) else None
