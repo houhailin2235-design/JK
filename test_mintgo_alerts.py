@@ -3,6 +3,23 @@ from pathlib import Path
 from unittest.mock import patch
 import mintgo_alerts
 class MintGoAlertsTest(unittest.TestCase):
+    def test_diagnosis_separates_eligibility_from_unknown_program_failures(self):
+        cases=[('holder_or_allowlist_required','signed','需要本钱包专属签名'),('holder_or_allowlist_required','allowlist','需要白名单证明'),('holder_or_allowlist_required','token_gated','需要持币资格'),('holder_or_allowlist_required',None,'资格条件待查'),('unsupported_contract_needs_review','allowlist','程序入口未适配'),('simulation_failed','allowlist','模拟失败，具体原因待查'),('mint_not_active','signed','公开Mint时间不满足')]
+        for reason,entry,label in cases:
+            event=self.event();event.update(type='follow_mint_blocked',reason=reason,sourceMintEntry=entry)
+            with self.subTest(reason=reason,entry=entry):
+                preview=mintgo_alerts.accept(event,dry_run=True)
+                self.assertIn('原因分类：'+label,preview['content']);self.assertIn('具体原因：',preview['content']);self.assertIn('先查什么：',preview['content'])
+        self.assertIn('尚不能判定全部钱包没有资格',mintgo_alerts.follow_diagnosis('holder_or_allowlist_required',{'sourceMintEntry':'allowlist'}))
+        self.assertIn('现有记录不能区分',mintgo_alerts.follow_diagnosis('holder_or_allowlist_required',{'sourceMintEntry':{}}))
+
+    def test_every_failure_has_a_next_check_and_summaries_keep_eligibility_detail(self):
+        for reason in mintgo_alerts.FOLLOW_REASONS:
+            self.assertIn('先查什么：',mintgo_alerts.follow_diagnosis(reason,{}))
+        event=self.event();event.update(type='mint_summary',totalWallets=10,successWallets=0,failedWallets=10,pendingWallets=0,mintedQuantity=0,tokenIds=[],transactionHashes=[],reasons=['holder_or_allowlist_required'],sourceMintEntry='signed')
+        preview=mintgo_alerts.accept(event,dry_run=True)
+        self.assertIn('需要本钱包专属签名',preview['content']);self.assertIn('不能复制使用',preview['content'])
+
     def test_relative_gas_alert_keeps_reference_quantity_and_price_separate(self):
         event=self.event();event.update(type='follow_mint_blocked',reason='gas_abnormal',projectName='Gas Test',gasComparison={'quotedMaxMicroUsd':'500000','normalMaxMicroUsd':'50000','ratioBasisPoints':'100000','multiplier':5,'quantity':1,'sampleCount':3,'quantityAdjusted':False,'windowMs':900000})
         with tempfile.TemporaryDirectory(dir='D:/新建文件夹/新建文件夹/.codex-storage/temp') as d,patch.object(mintgo_alerts,'STATE',Path(d)/'state.json'):

@@ -49,6 +49,52 @@ FOLLOW_REASONS={
     'read_only_mode':'本地签名未开启，仅完成只读模拟',
     'chain_not_caught_up':'目标钱包交易扫描正在追赶区块，可能延迟发现 Mint'
 }
+def follow_diagnosis(reason, body):
+    """Only label eligibility when the recorded source entry supports it."""
+    if reason=='holder_or_allowlist_required':
+        entry=body.get('sourceMintEntry');entry=entry if isinstance(entry,str) else None
+        detail={
+            'signed':('需要本钱包专属签名','目标走签名入口；目前未取得我们钱包的有效签名。签名资格不等于已确认白名单','先查项目官网的签名领取资格；目标钱包的签名不能复制使用'),
+            'allowlist':('需要白名单证明','目标走白名单入口；目前没有我们钱包的有效白名单证明，尚不能判定全部钱包没有资格','先在项目官网逐钱包查白名单并获取证明'),
+            'token_gated':('需要持币资格','目标走持币入口；尚未确认我们钱包满足所需NFT或代币条件','先查项目要求的持仓及对应钱包余额；不要因此盲目购买')
+        }.get(entry)
+        if detail is None:detail=('资格条件待查','已识别资格入口，但现有记录不能区分白名单、签名或持币','先查项目领取条件；程序需继续核对具体入口')
+    else:
+        detail={
+            'unsupported_contract_needs_review':('程序入口未适配','尚未匹配已审核的合约模板；没有证据认定需要白名单','优先排查程序适配和自动审核报告'),
+            'mint_not_active':('公开Mint时间不满足','公开Mint尚未开始或已结束；当前记录未区分两者','先查官网公开Mint开始和结束时间；目标可能走另一资格阶段'),
+            'invalid_mint_proof':('资格证明校验失败','合约拒绝资格证明；仅凭此错误不能区分白名单证明或专属签名','先查本钱包的白名单证明或签名是否有效、过期或已使用'),
+            'payer_not_allowed':('付款地址不被允许','合约拒绝当前付款钱包；不能直接认定没有白名单','先查项目允许的付款地址及钱包资格规则'),
+            'simulation_failed':('模拟失败，具体原因待查','现有记录没有可确认的合约错误，不能据此认定白名单限制','优先排查RPC模拟和合约revert，暂不要按白名单问题处理'),
+            'free_price_unverified':('免费价格未核实','当前价格读取或核对未完成；不代表已确认收费','优先查当前Mint阶段价格及程序读取结果'),
+            'paid_mint':('当前阶段收费',FOLLOW_REASONS['paid_mint'],'先查官网是否另有免费阶段或本钱包免费额度'),
+            'gas_abnormal':('Gas明显异常',FOLLOW_REASONS['gas_abnormal'],'先比较下方预估、正常参考和倍数，等待恢复或排查异常消耗'),
+            'fee_recipient_not_allowed':('手续费接收地址不匹配',FOLLOW_REASONS['fee_recipient_not_allowed'],'优先排查程序使用的feeRecipient与项目允许列表'),
+            'incorrect_payment':('支付金额不匹配',FOLLOW_REASONS['incorrect_payment'],'先核对当前价格、数量与程序value参数'),
+            'mint_sold_out':('当前供应不足',FOLLOW_REASONS['mint_sold_out'],'先查总供应和当前阶段名额是否已满'),
+            'supply_exhausted':('已满额',FOLLOW_REASONS['supply_exhausted'],'当前无可领名额，无需先查白名单'),
+            'free_slots_busy':('当前免费名额不足',FOLLOW_REASONS['free_slots_busy'],'先查名额开放规则；程序后续扫描重新检查'),
+            'wallet_mint_limit':('钱包额度已用完',FOLLOW_REASONS['wallet_mint_limit'],'先查该钱包已Mint数量与阶段上限'),
+            'insufficient_gas_balance':('Gas余额不足',FOLLOW_REASONS['insufficient_gas_balance'],'先查对应链原生币余额'),
+            'wallet_pending_or_requires_review':('钱包交易记录待核对',FOLLOW_REASONS['wallet_pending_or_requires_review'],'优先核对交易回执及nonce；不要直接重复Mint'),
+            'transaction_reverted':('链上交易已回滚',FOLLOW_REASONS['transaction_reverted'],'优先追踪失败交易的合约错误'),
+        }.get(reason)
+        if detail is None:
+            actions={
+                'monitor_rpc_unavailable':'优先排查RPC连接，恢复后继续',
+                'simulation_service_unavailable':'优先排查模拟服务连接，恢复后继续',
+                'source_verification_failed':'优先核对目标交易回执、确认数及RPC结果',
+                'unsafe_free_mint':'优先查看资产安全审核报告，不能跳过检查',
+                'contract_code_changed':'优先重新审核当前合约代码',
+                'over_gas_budget':'先查本钱包本链累计Gas预算；不是白名单问题',
+                'wallet_gas_budget_exhausted':'先查本钱包本链累计Gas预算；不是白名单问题',
+                'over_mint_cost_cap':'先查NFT本身单价；此限制不包含Gas',
+                'price_feed_unavailable':'优先排查原生币美元报价服务',
+                'wallet_already_minted':'先查本钱包已有Mint回执，无需重复领取',
+            }
+            detail=('执行检查未通过',FOLLOW_REASONS[reason],actions.get(reason,'优先核对程序记录与项目当前规则；原因未核实前不要重复提交'))
+    return '\n原因分类：'+detail[0]+'\n具体原因：'+detail[1]+'\n先查什么：'+detail[2]
+
 def follow_details(body, chain):
     source=body.get('sourceWallet')
     if not isinstance(source,str) or not re.fullmatch(r'0x[0-9a-fA-F]{40}',source):
@@ -170,7 +216,9 @@ def accept(body,dry_run=False):
             text+=free_terms_text(body)
             reasons=body.get('reasons',[])
             if not isinstance(reasons,list) or len(reasons)>3 or any(r not in FOLLOW_REASONS for r in reasons):raise ValueError('Invalid summary reasons')
-            if reasons:text+='\n失败或未完成原因：'+'；'.join(FOLLOW_REASONS[r] for r in reasons)
+            if reasons:
+                text+='\n失败或未完成原因：'+'；'.join(FOLLOW_REASONS[r] for r in reasons)
+                for reason in reasons:text+=follow_diagnosis(reason,body)
         if ids:text+='\nNFT 编号：'+', '.join(ids[:20])+(' 等' if len(ids)>20 else '')
         if hashes:text+='\n成功交易：'+'\n'.join(hashes)
         text+='\n同项目本类结果仅汇总提醒一次。'
@@ -206,6 +254,7 @@ def accept(body,dry_run=False):
         text=(f'项目：{name}{details}\n' if int(contract,16)!=0 else '')+f'链：{chain}\nNFT 合约：{contract}'
         text+='\n我方状态：仅发现目标交易，跟打结果待确认；没有已核实的到账结果' if tracking else '\n我方状态：提交情况或回执仍待核对，不能视为已领取成功' if uncertain else '\n我方状态：本次未通过执行检查，尚未提交Mint交易'
         if not tracking:text+=f'\n原因：{FOLLOW_REASONS[reason]}'
+        if not tracking:text+=follow_diagnosis(reason,body)
         if not tracking and reason=='gas_abnormal':text+=gas_comparison_text(body)
         text+=free_terms_text(body)
         if not body.get('freeTerms'):text+='\n领取条件：仍需我方审核与模拟；目标交易金额为0，不等于我方随时有免费名额'
