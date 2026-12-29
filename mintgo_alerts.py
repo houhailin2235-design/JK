@@ -12,6 +12,10 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'execution_rpc_unavailable':'执行所需RPC读取失败，未完成检查；不能据此认定白名单或收费限制',
+    'execution_fee_quote_expired':'执行排队期间Gas报价过期，已停止使用旧报价提交',
+    'execution_not_broadcast':'签名失败或签名前后报价过期；已记录未广播，等待链上nonce对账',
+    'execution_unclassified':'程序执行异常尚未分类；需查持久化执行日志，不能据此认定资格不足',
     'fallback_calldata_suffix_unrecognized':'调用尾部有无法确认的附加数据，未当作备注删除；需要核对是否为证明、签名或转发参数',
     'fallback_memo_changes_execution':'带备注与去备注的模拟结果不一致，无法确认备注无实际作用，未签名',
     'fallback_memo_state_changed':'双模拟期间区块状态变化，本次结果作废，未按不一致状态提交',
