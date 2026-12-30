@@ -143,3 +143,24 @@ class MintGoAlertsTest(unittest.TestCase):
         with self.assertRaises(ValueError):mintgo_alerts.accept(event)
         event=self.event();event.update(type='holder_eligible',reviewed=False)
         with self.assertRaises(ValueError):mintgo_alerts.accept(event)
+
+    def test_detailed_wallet_outcomes_and_timeout_alarm(self):
+        event=self.event()
+        event.update(type='follow_mint_blocked',reason='wallet_pending_timeout',totalWallets=2,successWallets=0,failedWallets=0,pendingWallets=2,
+            walletResults=[{'wallet':'0x'+'2'*40,'status':'pending','reason':'wallet_pending_timeout'},
+                           {'wallet':'0x'+'4'*40,'status':'pending','reason':'wallet_pending_timeout'}])
+        preview=mintgo_alerts.accept(event,dry_run=True)
+        self.assertIn('阻塞超过5分钟',preview['content'])
+        self.assertIn('待确认 2 个',preview['content'])
+        self.assertIn('钱包 0x222222',preview['content'])
+        event['walletResults'][1]['wallet']=event['walletResults'][0]['wallet']
+        with self.assertRaises(ValueError):mintgo_alerts.accept(event,dry_run=True)
+    def test_mixed_wallet_result_requires_matching_counts_and_confirmed_hash(self):
+        event=self.event()
+        event.update(type='follow_mint_blocked',reason='wallet_pending_or_requires_review',totalWallets=2,successWallets=1,failedWallets=0,pendingWallets=1,
+            walletResults=[{'wallet':'0x'+'2'*40,'status':'confirmed','quantity':1,'transactionHash':'0x'+'3'*64},
+                           {'wallet':'0x'+'4'*40,'status':'pending','reason':'wallet_pending_or_requires_review'}])
+        preview=mintgo_alerts.accept(event,dry_run=True)
+        self.assertIn('成功 1 个，待确认 1 个',preview['content'])
+        del event['walletResults'][0]['transactionHash']
+        with self.assertRaises(ValueError):mintgo_alerts.accept(event,dry_run=True)

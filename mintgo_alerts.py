@@ -12,6 +12,7 @@ def payment_text(amount,symbol,decimals=18,positive=True):
     whole,fraction=divmod(int(amount),10**decimals)
     return str(whole)+(('.'+str(fraction).zfill(decimals).rstrip('0')) if fraction else '')+' '+symbol
 FOLLOW_REASONS={
+    'wallet_pending_timeout':'钱包交易通道已阻塞超过5分钟，程序正在后台核对回执和nonce',
     'execution_rpc_unavailable':'执行所需RPC读取失败，未完成检查；不能据此认定白名单或收费限制',
     'execution_fee_quote_expired':'执行排队期间Gas报价过期，已停止使用旧报价提交',
     'execution_not_broadcast':'签名失败或签名前后报价过期；已记录未广播，等待链上nonce对账',
@@ -114,6 +115,7 @@ def follow_diagnosis(reason, body):
             'free_slots_busy':('当前免费名额不足',FOLLOW_REASONS['free_slots_busy'],'先查名额开放规则；程序后续扫描重新检查'),
             'wallet_mint_limit':('钱包额度已用完',FOLLOW_REASONS['wallet_mint_limit'],'先查该钱包已Mint数量与阶段上限'),
             'insufficient_gas_balance':('Gas余额不足',FOLLOW_REASONS['insufficient_gas_balance'],'先查对应链原生币余额'),
+            'wallet_pending_timeout':('钱包交易通道超时',FOLLOW_REASONS['wallet_pending_timeout'],'后台自动对账；核对完成后恢复该钱包的新项目跟打'),
             'wallet_pending_or_requires_review':('钱包交易记录待核对',FOLLOW_REASONS['wallet_pending_or_requires_review'],'优先核对交易回执及nonce；不要直接重复Mint'),
             'transaction_reverted':('链上交易已回滚',FOLLOW_REASONS['transaction_reverted'],'优先追踪失败交易的合约错误'),
         }.get(reason)
@@ -155,6 +157,10 @@ def follow_details(body, chain):
         elapsed=now-minted
         age=f'{elapsed//3600} 小时 {elapsed%3600//60} 分钟' if elapsed>=3600 else f'{elapsed//60} 分 {elapsed%60} 秒' if elapsed>=60 else f'{elapsed} 秒'
         parts.append(f'目标 Mint 时间：{when:%Y-%m-%d %H:%M:%S}（北京时间，距推送 {age}）')
+        observed=body.get('sourceObservedAt')
+        if type(observed) in (int,float) and minted*1000<=observed<=now*1000:
+            parts.append(f'发现延迟：{(observed-minted*1000)/1000:.1f} 秒')
+
     quantity,received=body.get('sourceMintQuantity'),body.get('sourceWalletMintQuantity')
     if all(isinstance(v,str) and re.fullmatch(r'[0-9]{1,78}',v) for v in (quantity,received)):
         if quantity==received:
@@ -286,7 +292,7 @@ def accept(body,dry_run=False):
         key='follow:'+chain+':'+contract.lower()+':'+reason+':'+(wallet.lower() or 'project')
         tracking=body.get('followStatusPending') is True
         if tracking:key+=':discovery'
-        uncertain=reason in ('execution_failed','wallet_pending_or_requires_review','monitor_rpc_unavailable','chain_not_caught_up')
+        uncertain=reason in ('wallet_pending_timeout','execution_failed','wallet_pending_or_requires_review','monitor_rpc_unavailable','chain_not_caught_up')
         title='MintGo：目标钱包跟随通知测试' if reason=='configuration_test' else 'MintGo：发现目标钱包 Mint（我方结果待确认）' if tracking else 'MintGo：跟随状态待核对' if uncertain else 'MintGo：尚未提交 Mint'
         name=body.get('projectName','')
         name=unicodedata.normalize('NFKC',name) if isinstance(name,str) else ''
@@ -309,8 +315,16 @@ def accept(body,dry_run=False):
             if label:text+=f'\n资格说明：{label}'
         if 'totalWallets' in body:
             total=body.get('totalWallets');success=body.get('successWallets');failed=body.get('failedWallets')
-            if type(total) is not int or not 1<=total<=100 or success!=0 or failed!=total:raise ValueError('Invalid blocked summary')
-            text+=f'\n{total} 个钱包：已确认到账0个钱包；其余{total}个提交或回执状态待核对' if uncertain else f'\n{total} 个钱包：成功 0 个，本次未执行 {failed} 个（不是链上失败）'
+            pending=body.get('pendingWallets',0)
+            if type(total) is not int or not 1<=total<=100 or any(type(v) is not int or v<0 for v in (success,failed,pending)) or success+failed+pending!=total:raise ValueError('Invalid blocked summary')
+            if not body.get('walletResults') and (success!=0 or failed!=total):raise ValueError('Invalid blocked summary')
+            if body.get('walletResults'):
+                text+=f'\n{total} 个钱包：成功 {success} 个，待确认 {pending} 个，未完成 {failed} 个'
+            elif uncertain:
+                text+=f'\n{total} 个钱包：已确认到账0个钱包；其余{total}个提交或回执状态待核对'
+            else:
+                text+=f'\n{total} 个钱包：成功 0 个，本次未执行 {failed} 个（不是链上失败）'
+
         if wallet:text+=f'\n本地钱包：{wallet}'
         text+='\n执行条件：以钱包资格、当前价格、交易模拟和Gas预算复核为准；推送不代表已提交或已到账。'
     else:
@@ -321,6 +335,30 @@ def accept(body,dry_run=False):
         key=chain+':holder:'+contract.lower()+':'+gate.lower()+':'+','.join(sorted(w.lower() for w in wallets))
         title='MintGo：持币 Mint 资格提醒'
         text=f'链：{chain}\nNFT 合约：{contract}\n要求持有：{gate}\n符合条件的钱包数：{len(wallets)}\n已核对免费、30人门槛、单钱包限1及Gas预算。\n仅资格提醒，不自动购买代币或发起交易。'
+    wallet_results=body.get('walletResults')
+    if wallet_results is not None:
+        if not isinstance(wallet_results,list) or not 1<=len(wallet_results)<=10:raise ValueError('Invalid wallet results')
+        seen=set()
+        labels={'confirmed':'已到账','pending':'待确认或对账','reverted':'链上回滚','not_submitted':'未提交'}
+        for row in wallet_results:
+            if not isinstance(row,dict) or not re.fullmatch(r'0x[0-9a-fA-F]{40}',row.get('wallet','')) or row.get('status') not in labels:raise ValueError('Invalid wallet result')
+            address=row['wallet'].lower()
+            if address in seen:raise ValueError('Duplicate wallet result')
+            seen.add(address)
+            reason=row.get('reason')
+            if reason is not None and reason not in FOLLOW_REASONS:raise ValueError('Invalid wallet reason')
+            tx=row.get('transactionHash')
+            if tx is not None and not re.fullmatch(r'0x[0-9a-fA-F]{64}',tx):raise ValueError('Invalid wallet transaction')
+            if row['status']=='confirmed' and not tx:raise ValueError('Missing confirmed transaction')
+            text+='\n钱包 '+address[:8]+'…'+address[-6:]+'：'+labels[row['status']]
+            if reason:text+='，'+FOLLOW_REASONS[reason]
+            if row['status']=='confirmed':
+                quantity=row.get('quantity')
+                if type(quantity) is not int or not 1<=quantity<=100:raise ValueError('Invalid wallet quantity')
+                text+=f'，{quantity} 个'
+        if 'totalWallets' in body and body['totalWallets']!=len(wallet_results):raise ValueError('Wallet total mismatch')
+        if 'successWallets' in body and body['successWallets']!=sum(r['status']=='confirmed' for r in wallet_results):raise ValueError('Wallet success mismatch')
+        if 'pendingWallets' in body and body['pendingWallets']!=sum(r['status']=='pending' for r in wallet_results):raise ValueError('Wallet pending mismatch')
     checked=datetime.fromtimestamp(body['observedAt'],timezone(timedelta(hours=8)))
     text+=f'\n本次通知核对时间：{checked:%Y-%m-%d %H:%M:%S}（北京时间）'
     if dry_run:return {'preview':True,'formatVersion':3,'title':title,'content':text}
