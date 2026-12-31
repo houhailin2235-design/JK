@@ -7,6 +7,11 @@ import wechat_push
 LOCK=threading.Lock()
 STATE=STATE_ROOT/'mintgo-notifications.json'
 CHAINS={'ethereum','base','elysium','robinhood','bsc','ink'}
+# User-supplied display notes. Formatting only: no RPC calls or trading rules.
+FOLLOW_WALLET_LABELS={
+    '0x1db3c6a2ea9fd77e533564f1834b30a382d6a924':'罗伯特',
+    '0x62b8ef8a769c8bc785a147f364ae3b2d117cb895':'罗伯特',
+}
 def payment_text(amount,symbol,decimals=18,positive=True):
     if not isinstance(amount,str) or not re.fullmatch(r'[0-9]{1,78}',amount) or symbol not in ('WBNB','WETH','WHYPE','BNB','ETH','HYPE','USDG') or type(decimals) is not int or not 0<=decimals<=36 or (positive and int(amount)<=0):raise ValueError('Invalid sale payment')
     whole,fraction=divmod(int(amount),10**decimals)
@@ -175,7 +180,8 @@ def follow_details(body, chain):
     if isinstance(native_value,str) and re.fullmatch(r'[0-9]{1,78}',native_value):
         symbol={'bsc':'BNB','elysium':'HYPE'}.get(chain,'ETH')
         parts.append(f'目标交易附带金额：{payment_text(native_value,symbol,18,False)}')
-    parts.append(f'目标钱包：{source}')
+    label=FOLLOW_WALLET_LABELS.get(source.lower())
+    parts.append(f'目标钱包：{label}（{source}）' if label else f'目标钱包：{source}')
     return '\n'+'\n'.join(parts)
 
 def free_terms_text(body):

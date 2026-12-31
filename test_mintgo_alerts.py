@@ -3,6 +3,13 @@ from pathlib import Path
 from unittest.mock import patch
 import mintgo_alerts
 class MintGoAlertsTest(unittest.TestCase):
+    def test_robert_source_notes_keep_full_address_and_do_not_label_execution_wallet(self):
+        for wallet in ('0x1db3c6a2ea9fd77e533564f1834b30a382d6a924','0x62b8ef8a769c8bc785a147f364ae3b2d117cb895'):
+            source='0x'+wallet[2:].upper()
+            self.assertIn(f'目标钱包：罗伯特（{source}）',mintgo_alerts.follow_details({'sourceWallet':source},'ink'))
+        other='0x'+'1'*40
+        self.assertEqual(mintgo_alerts.follow_details({'sourceWallet':other,'wallet':next(iter(mintgo_alerts.FOLLOW_WALLET_LABELS))},'ink'),'\n目标钱包：'+other)
+
     def test_diagnosis_separates_eligibility_from_unknown_program_failures(self):
         cases=[('holder_or_allowlist_required','signed','需要本钱包专属签名'),('holder_or_allowlist_required','allowlist','需要白名单证明'),('holder_or_allowlist_required','token_gated','需要持币资格'),('holder_or_allowlist_required',None,'资格条件待查'),('unsupported_contract_needs_review','allowlist','程序入口未适配'),('simulation_failed','allowlist','模拟失败，具体原因待查'),('mint_not_active','signed','公开Mint时间不满足')]
         for reason,entry,label in cases:
